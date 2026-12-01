@@ -34,12 +34,13 @@ default starting folder. Optional `FileSourceBackend` implementations can be
 registered at runtime or exposed with `ServiceLoader` through
 `META-INF/services/io.github.gretchycat.infiniselect.FileSourceBackend`.
 
-The library uses Android/Kotlin APIs only; it contains no native code and can
-be built with Android's supported target architectures. It does not depend on
-InfiniFolder. The optional InfiniFolder integration is a documented intent
-contract in `FileSelectionContract`. Its picker starts at Virtual root as
-requested. Multiple selection is supported by the InfiniFolder selector and
-the Android SAF fallback.
+The library uses Android/Kotlin APIs and the pinned `libinfinicore` provider
+and guarded-replacement API; it contains no native code and can be built with
+Android's supported target architectures. It does not depend on InfiniFolder.
+The optional InfiniFolder integration is a documented intent contract in
+`FileSelectionContract`. Its picker starts at Virtual root as requested.
+Multiple selection is supported by the InfiniFolder selector and the Android
+SAF fallback.
 
 Every selected item has two values with different jobs:
 
@@ -114,15 +115,30 @@ location across launches.
 
 ## Saving documents
 
-Use `InfiniSelect.save(activity, SaveRequest(...), requestCode)` to let the user
-choose a destination for a document the viewer has generated. Publish its bytes
-with `InfiniSelect.createDocument(...)` and pass the resulting source URI and
-size in the request. When InfiniFolder is installed, it opens its floating
-browser and writes into the selected storage location. Existing files are kept;
-a numbered filename is selected if the requested name already exists. If
-InfiniFolder is unavailable or cannot open its picker, the library falls back
-to Android's `ACTION_CREATE_DOCUMENT` flow. A successful result includes
-`FileSelectionContract.EXTRA_SAVE_SUCCESS` and the actual saved name.
+Use `InfiniSelect.saveAs(activity, SaveRequest(...), requestCode)` to let the
+user choose a filename and destination for a new copy. The library asks for the
+filename first, then opens its destination picker. Publish the bytes with
+`InfiniSelect.createDocument(...)` and pass the resulting source URI and size in
+the request. When InfiniFolder is installed, it opens its floating browser and
+writes into the selected storage location. Existing files are kept; a numbered
+filename is selected if the requested name already exists. If InfiniFolder is
+unavailable or cannot open its picker, the library falls back to Android's
+`ACTION_CREATE_DOCUMENT` flow. A successful result includes
+`FileSelectionContract.EXTRA_SAVE_SUCCESS` and the actual saved name. The older
+`InfiniSelect.save(activity, SaveRequest, requestCode)` overload remains as a
+compatibility alias for Save As.
+
+For viewers with unsaved edits, `InfiniSelect.showUnsavedChangesOptions(...)`
+presents Save, Save As, Discard, and Cancel. The application supplies the
+callbacks. Save calls `InfiniSelect.save(context, target, contents,
+expectedRevision, provider)` on a worker thread to replace the opened location
+through the shared provider with revision checking and recovery. The provider is
+optional for ordinary Android and local locations; apps with a configured
+provider should pass it through. Save As calls `saveAs(...)` and lets the user
+choose a different name or location. If Save detects that the original changed
+since it was opened, use `showSaveFailureOptions(..., overwriteAllowed = true,
+...)` so the user can explicitly overwrite that version or choose Save As.
+Unsupported or read-only locations should keep overwrite disabled.
 
 `FileSourceBackend` is the extension point for additional loading systems. It
 provides an availability check, a visible label/order, and an Intent factory.

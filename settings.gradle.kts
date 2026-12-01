@@ -22,4 +22,5 @@ if (System.getenv("ANDROID_HOME").isNullOrBlank() && System.getenv("ANDROID_SDK_
 }
 val dependencyRoot = System.getProperty("infini.dependencies")?.let(::file) ?: file("dependencies")
 System.setProperty("infini.dependencies", dependencyRoot.canonicalPath)
+dependencyRoot.resolve("libinfinicore").takeIf { it.isDirectory }?.let(::includeBuild)
 include(":select-android")
