@@ -51,7 +51,13 @@ InfiniSelect.open(activity, OpenRequest(
 ), REQUEST_OPEN)
 ```
 
-Read the result with `InfiniSelect.readResult(...)`. When `isNewFile` is true,
+Read the result with `InfiniSelect.readResult(...)`. Each `SelectionItem` also carries
+`authoritativeIconAuthority`, `authoritativeIconReference`, and
+`authoritativeIconRevision`. The authority and source are the storage owner's
+selection; consumers should render that source rather than choosing another icon.
+Authority values are available as `FileSelectionContract.IconAuthority` constants.
+
+When `isNewFile` is true,
 `items` is empty and the directory fields identify where the caller can save its
 new document. The caller owns the empty document model and its editor state.
 

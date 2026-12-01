@@ -62,26 +62,35 @@ data class FileShortcut(
             ?.let {
                 return it
             }
-        val key =
-            java.security.MessageDigest.getInstance("SHA-256")
-                .digest(targetUri.toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
-        val target = java.io.File(directory, "$key.iflink")
-        require(!target.exists()) { "A different link occupies this name" }
+        val safeStem = displayName
+            .replace(Regex("[\\u0000-\\u001F\\u007F/\\\\:*?\"<>|]"), "_")
+            .trim()
+            .trim('.')
+            .take(48)
+            .ifBlank { "Link" }
         val temp = java.io.File.createTempFile(".link-", ".tmp", directory)
         try {
             val text = encode()
             require(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Link is too large" }
             temp.writeText(text)
-            java.nio.file.Files.move(
-                temp.toPath(),
-                target.toPath(),
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-            )
+            var suffix = 1
+            while (true) {
+                val numberedStem = if (suffix == 1) safeStem else "$safeStem ($suffix)"
+                val target = java.io.File(directory, "$numberedStem.iflink")
+                if (directory.listFiles().orEmpty().any { it.name.equals(target.name, ignoreCase = true) }) {
+                    suffix++
+                    continue
+                }
+                try {
+                    java.nio.file.Files.move(temp.toPath(), target.toPath())
+                    return target
+                } catch (_: java.nio.file.FileAlreadyExistsException) {
+                    suffix++
+                }
+            }
         } finally {
             temp.delete()
         }
-        return target
     }
 
     companion object {

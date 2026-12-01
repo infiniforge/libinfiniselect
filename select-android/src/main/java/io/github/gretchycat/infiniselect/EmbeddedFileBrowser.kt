@@ -235,6 +235,12 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
                                                     .takeIf { it >= 0 },
                                                 sourceReference =
                                                     data.getString(EmbeddedBrowserProtocol.SOURCE),
+                                                authoritativeIconAuthority = data.getInt(
+                                                    FileSelectionContract.EXTRA_RESULT_ICON_AUTHORITY, 0).coerceAtLeast(0),
+                                                authoritativeIconReference = data.getString(
+                                                    FileSelectionContract.EXTRA_RESULT_ICON_AUTHORITATIVE_URI),
+                                                authoritativeIconRevision = data.getString(
+                                                    FileSelectionContract.EXTRA_RESULT_ICON_REVISION),
                                             )
                                         val action =
                                             data.getString(

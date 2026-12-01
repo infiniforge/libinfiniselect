@@ -69,6 +69,21 @@ object FileSelectionContract {
     const val EXTRA_ITEM_DIRECTORY_COVER_AUTHORITATIVE_URIS = "io.github.gretchycat.infiniselect.ITEM_DIRECTORY_COVER_AUTHORITATIVE_URIS"
     const val EXTRA_ITEM_DIRECTORY_REFERENCES = "io.github.gretchycat.infiniselect.ITEM_DIRECTORY_REFERENCES"
     const val EXTRA_ITEM_DIRECTORY_COVER_REFERENCES = "io.github.gretchycat.infiniselect.ITEM_DIRECTORY_COVER_REFERENCES"
+    /** Authority values used by InfiniFolder's authoritative icon resolver. */
+    object IconAuthority {
+        const val UNASSIGNED = 0
+        const val MIME_DEFAULT = 10
+        const val DIRECTORY_COVER = 20
+        const val CONTENT_THUMBNAIL = 30
+        const val EXPLICIT_OVERRIDE = 50
+    }
+    /** Authoritative icon decisions paired by selection index. */
+    const val EXTRA_ITEM_ICON_AUTHORITIES = "io.github.gretchycat.infiniselect.ITEM_ICON_AUTHORITIES"
+    const val EXTRA_ITEM_ICON_AUTHORITATIVE_URIS = "io.github.gretchycat.infiniselect.ITEM_ICON_AUTHORITATIVE_URIS"
+    const val EXTRA_ITEM_ICON_REVISIONS = "io.github.gretchycat.infiniselect.ITEM_ICON_REVISIONS"
+    const val EXTRA_RESULT_ICON_AUTHORITY = "io.github.gretchycat.infiniselect.RESULT_ICON_AUTHORITY"
+    const val EXTRA_RESULT_ICON_AUTHORITATIVE_URI = "io.github.gretchycat.infiniselect.RESULT_ICON_AUTHORITATIVE_URI"
+    const val EXTRA_RESULT_ICON_REVISION = "io.github.gretchycat.infiniselect.RESULT_ICON_REVISION"
     const val EXTRA_RESULT_DIRECTORY_REFERENCE = "io.github.gretchycat.infiniselect.RESULT_DIRECTORY_REFERENCE"
     const val EXTRA_FALLBACK_TO_SOURCES = "io.github.gretchycat.infiniselect.FALLBACK_TO_SOURCES"
     const val EXTRA_FAILURE_MESSAGE = "io.github.gretchycat.infiniselect.FAILURE_MESSAGE"

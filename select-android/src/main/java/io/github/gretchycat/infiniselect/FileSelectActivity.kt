@@ -564,6 +564,15 @@ class FileSelectActivity : Activity() {
         data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_AUTHORITATIVE_URIS,
             authoritativeCovers)
         data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_REFERENCES, authoritativeCovers)
+        data.putExtra(FileSelectionContract.EXTRA_ITEM_ICON_AUTHORITIES,
+            items.map { it.authoritativeIconAuthority.coerceAtLeast(0) }.toIntArray())
+        val authoritativeIcons = ArrayList(items.map { it.authoritativeIconReference.orEmpty() })
+        data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_ICON_AUTHORITATIVE_URIS, authoritativeIcons)
+        data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_ICON_REVISIONS,
+            ArrayList(items.map { it.authoritativeIconRevision.orEmpty() }))
+        first.authoritativeIconReference?.let { data.putExtra(FileSelectionContract.EXTRA_RESULT_ICON_AUTHORITATIVE_URI, it) }
+        data.putExtra(FileSelectionContract.EXTRA_RESULT_ICON_AUTHORITY, first.authoritativeIconAuthority.coerceAtLeast(0))
+        first.authoritativeIconRevision?.let { data.putExtra(FileSelectionContract.EXTRA_RESULT_ICON_REVISION, it) }
         playlistUri?.let { data.putExtra(FileSelectionContract.EXTRA_RESULT_PLAYLIST_URI, it.toString()) }
         metadataUri?.let { data.putExtra(FileSelectionContract.EXTRA_RESULT_METADATA_URI, it.toString()) }
         data.putExtra("displayName", if (playlistUri != null) "Selection.jspf" else first.name)
@@ -603,6 +612,13 @@ class FileSelectActivity : Activity() {
             ?: data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_REFERENCES).orEmpty()
         val directoryCoverReferences = data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_AUTHORITATIVE_URIS)
             ?: data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_REFERENCES).orEmpty()
+        val iconAuthorities = data.getIntArrayExtra(FileSelectionContract.EXTRA_ITEM_ICON_AUTHORITIES)
+            ?: data.getIntExtra(FileSelectionContract.EXTRA_RESULT_ICON_AUTHORITY, -1)
+                .takeIf { it >= 0 }?.let { intArrayOf(it) }
+        val iconReferences = data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_ICON_AUTHORITATIVE_URIS)
+            ?: listOfNotNull(data.getStringExtra(FileSelectionContract.EXTRA_RESULT_ICON_AUTHORITATIVE_URI))
+        val iconRevisions = data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_ICON_REVISIONS)
+            ?: listOfNotNull(data.getStringExtra(FileSelectionContract.EXTRA_RESULT_ICON_REVISION))
         return candidates.mapIndexed { index, uri ->
             val suppliedName = names.getOrNull(index)?.takeIf(String::isNotBlank)
             val suppliedMime = mimes.getOrNull(index)?.takeIf(String::isNotBlank)
@@ -637,7 +653,10 @@ class FileSelectActivity : Activity() {
                 directoryCoverUri = directoryCoverUris.getOrNull(index)?.takeIf(String::isNotBlank)?.let(Uri::parse),
                 directoryCoverReference = directoryCoverReferences.getOrNull(index)?.takeIf(String::isNotBlank)
                     ?: directoryCoverUris.getOrNull(index)?.takeIf(String::isNotBlank),
-                directoryArtworkMetadataResolved = directoryUris.getOrNull(index)?.isNotBlank() == true)
+                directoryArtworkMetadataResolved = directoryUris.getOrNull(index)?.isNotBlank() == true,
+                authoritativeIconAuthority = iconAuthorities?.getOrNull(index)?.coerceAtLeast(0) ?: 0,
+                authoritativeIconReference = iconReferences.getOrNull(index)?.takeIf(String::isNotBlank),
+                authoritativeIconRevision = iconRevisions.getOrNull(index)?.takeIf(String::isNotBlank))
         }
     }
 

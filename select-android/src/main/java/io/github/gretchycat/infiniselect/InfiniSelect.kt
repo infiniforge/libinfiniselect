@@ -138,6 +138,12 @@ data class SelectionItem(
     val directoryReference: String? = null,
     /** Stable location identity for [directoryCoverUri]. */
     val directoryCoverReference: String? = null,
+    /** Authority selected by the storage owner; zero means no icon decision was cached. */
+    val authoritativeIconAuthority: Int = 0,
+    /** Opaque authoritative icon source identity; clients must not choose a replacement. */
+    val authoritativeIconReference: String? = null,
+    /** Revision signature of the authoritative icon source. */
+    val authoritativeIconRevision: String? = null,
 ) {
     /** Short lived or persisted Android access URI. */
     val contentUri: Uri get() = uri
@@ -597,6 +603,13 @@ object InfiniSelect {
             ?: intent.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_REFERENCES).orEmpty()
         val directoryCoverReferences = intent.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_AUTHORITATIVE_URIS)
             ?: intent.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_REFERENCES).orEmpty()
+        val iconAuthorities = intent.getIntArrayExtra(FileSelectionContract.EXTRA_ITEM_ICON_AUTHORITIES)
+            ?: intent.getIntExtra(FileSelectionContract.EXTRA_RESULT_ICON_AUTHORITY, -1)
+                .takeIf { it >= 0 }?.let { intArrayOf(it) }
+        val iconReferences = intent.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_ICON_AUTHORITATIVE_URIS)
+            ?: listOfNotNull(intent.getStringExtra(FileSelectionContract.EXTRA_RESULT_ICON_AUTHORITATIVE_URI))
+        val iconRevisions = intent.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_ICON_REVISIONS)
+            ?: listOfNotNull(intent.getStringExtra(FileSelectionContract.EXTRA_RESULT_ICON_REVISION))
         val isNewFile = intent.getBooleanExtra(FileSelectionContract.EXTRA_RESULT_IS_NEW_FILE, false)
         val itemUris = if (isNewFile) emptyList() else if (uris.isNotEmpty()) uris else buildList {
             intent.data?.let { add(it) }
@@ -632,6 +645,9 @@ object InfiniSelect {
                 directoryCoverReference = stableLocation(context,
                     directoryCoverReferences.getOrNull(index), coverAccessUri),
                 directoryArtworkMetadataResolved = directoryUris.getOrNull(index)?.isNotBlank() == true,
+                authoritativeIconAuthority = iconAuthorities?.getOrNull(index)?.coerceAtLeast(0) ?: 0,
+                authoritativeIconReference = iconReferences.getOrNull(index)?.takeIf(String::isNotBlank),
+                authoritativeIconRevision = iconRevisions.getOrNull(index)?.takeIf(String::isNotBlank),
             )
         }
         val playlist = intent.getStringExtra(FileSelectionContract.EXTRA_RESULT_PLAYLIST_URI)
@@ -681,7 +697,10 @@ object InfiniSelect {
                     .put("directoryReference", directoryLocation ?: org.json.JSONObject.NULL)
                     .put("directoryCoverUri", coverLocation ?: org.json.JSONObject.NULL)
                     .put("directoryCoverReference", coverLocation ?: org.json.JSONObject.NULL)
-                    .put("directoryArtworkMetadataResolved", item.directoryArtworkMetadataResolved)))
+                    .put("directoryArtworkMetadataResolved", item.directoryArtworkMetadataResolved)
+                    .put("authoritativeIconAuthority", item.authoritativeIconAuthority)
+                    .put("authoritativeIconReference", item.authoritativeIconReference ?: org.json.JSONObject.NULL)
+                    .put("authoritativeIconRevision", item.authoritativeIconRevision ?: org.json.JSONObject.NULL)))
             tracks.put(fields)
         }
         val json = org.json.JSONObject().put("playlist", org.json.JSONObject()
@@ -716,6 +735,9 @@ object InfiniSelect {
                     append(" directoryCoverContentUri=\"").append(it.toString().xmlEscape()).append("\"")
                 }
                 coverLocation?.let { append(" directoryCoverReference=\"").append(it.xmlEscape()).append("\"") }
+                append(" authoritativeIconAuthority=\"").append(item.authoritativeIconAuthority).append("\"")
+                item.authoritativeIconReference?.let { append(" authoritativeIconReference=\"").append(it.xmlEscape()).append("\"") }
+                item.authoritativeIconRevision?.let { append(" authoritativeIconRevision=\"").append(it.xmlEscape()).append("\"") }
                 item.sizeBytes?.takeIf { it >= 0L }?.let { append(" sizeBytes=\"").append(it).append("\"") }
                 append("/>\n")
             }
