@@ -78,7 +78,7 @@ class FileSelectActivity : Activity() {
             putExtra(Intent.EXTRA_TITLE, request.fileName)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            request.initialDirectory?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+            safInitialDirectory(request.initialDirectory)?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
         }
         runCatching { startActivityForResult(picker, REQUEST_SAF_SAVE) }
             .onFailure { finishSaveFailure("No file picker is available: ${it.message ?: "unavailable"}") }
@@ -86,25 +86,29 @@ class FileSelectActivity : Activity() {
 
     private fun startPreferredSource() {
         if (intent.getBooleanExtra("io.github.gretchycat.infiniselect.WRITABLE", false)) {
-            launchSafPicker()
+            if (request.newFileType == null) launchSafPicker() else showSourceChooser()
             return
         }
-        if (isInfiniFolderInstalled()) {
-            val selection = Intent(FileSelectionContract.ACTION_SELECT)
-                .setPackage(INFINIFOLDER_PACKAGE)
-                .putExtras(request.toBundle())
-                // InfiniFolder completes selection through a ResultReceiver, so
-                // Activity.getCallingPackage() is not reliable in its adapter.
-                .putExtra(FileSelectionContract.EXTRA_REQUESTING_PACKAGE, packageName)
-            waitingForInfiniFolder = true
-            try {
-                startActivityForResult(selection, REQUEST_INFINIFOLDER)
-                return
-            } catch (_: Exception) {
-                waitingForInfiniFolder = false
-            }
-        }
+        if (isInfiniFolderInstalled() && launchInfiniFolderPicker()) return
         showSourceChooser()
+    }
+
+    private fun launchInfiniFolderPicker(): Boolean {
+        val selection = Intent(FileSelectionContract.ACTION_SELECT)
+            .setPackage(INFINIFOLDER_PACKAGE)
+            .putExtras(request.toBundle())
+            // InfiniFolder completes selection through a ResultReceiver, so
+            // Activity.getCallingPackage() is not reliable in its adapter.
+            .putExtra(FileSelectionContract.EXTRA_REQUESTING_PACKAGE, packageName)
+        waitingForInfiniFolder = true
+        return try {
+            startActivityForResult(selection, REQUEST_INFINIFOLDER)
+            true
+        } catch (error: Exception) {
+            waitingForInfiniFolder = false
+            sourceMessage = "InfiniFolder could not be opened: ${error.message ?: "unavailable"}"
+            false
+        }
     }
 
     private fun isInfiniFolderInstalled(): Boolean = try {
@@ -113,6 +117,10 @@ class FileSelectActivity : Activity() {
         ) else @Suppress("DEPRECATION") packageManager.getPackageInfo(INFINIFOLDER_PACKAGE, 0)
         true
     } catch (_: PackageManager.NameNotFoundException) { false }
+
+    private fun safInitialDirectory(uri: Uri?): Uri? = uri
+        ?.takeIf { it.scheme.equals("content", ignoreCase = true) }
+        ?.takeUnless { it.authority == "com.infinifolder.documents" && !isInfiniFolderInstalled() }
 
     private fun showSourceChooser() {
         inSourceChooser = true
@@ -145,7 +153,11 @@ class FileSelectActivity : Activity() {
             textSize = 20f
             setTypeface(typeface, Typeface.BOLD)
         })
-        labels.addView(TextView(this).apply { text = "Choose a source to open a file"; textSize = 14f })
+        labels.addView(TextView(this).apply {
+            text = if (request.newFileType == null) "Choose a source to open a file"
+                else "Open a file or create a new one"
+            textSize = 14f
+        })
         identity.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
         page.addView(identity)
         sourceMessage?.let { message ->
@@ -171,9 +183,19 @@ class FileSelectActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = pad / 3 })
         }
+        if (request.newFileType != null && isInfiniFolderInstalled()) sourceRow.addView(Button(this).apply {
+            text = "InfiniFolder"
+            setOnClickListener {
+                if (!launchInfiniFolderPicker()) showSourceChooser()
+            }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = pad / 3 })
         sourceRow.addView(Button(this).apply {
             text = "Android files"
             setOnClickListener { launchSafPicker() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = pad / 3 })
+        if (request.newFileType != null) sourceRow.addView(Button(this).apply {
+            text = "New file in folder"
+            setOnClickListener { launchNewFileDirectoryPicker() }
         }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = pad / 3 })
         sourceScroll.addView(sourceRow)
         page.addView(sourceScroll)
@@ -217,7 +239,8 @@ class FileSelectActivity : Activity() {
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, request.allowMultiple)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             if (intent.getBooleanExtra("io.github.gretchycat.infiniselect.WRITABLE", false)) addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            val initial = request.initialDirectory ?: packageManager.resolveContentProvider("com.infinifolder.documents", 0)
+            val initial = safInitialDirectory(request.initialDirectory)
+                ?: packageManager.resolveContentProvider("com.infinifolder.documents", 0)
                 ?.let { DocumentsContract.buildDocumentUri(it.authority, "root") }
             initial?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
         }
@@ -225,11 +248,22 @@ class FileSelectActivity : Activity() {
             .onFailure { showMessage("Android's file picker is unavailable: ${it.message ?: "no picker app"}") }
     }
 
+    private fun launchNewFileDirectoryPicker() {
+        if (request.newFileType == null) return
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+            safInitialDirectory(request.initialDirectory)?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+        }
+        runCatching { startActivityForResult(picker, REQUEST_NEW_FILE_DIRECTORY) }
+            .onFailure { showMessage("Android's folder picker is unavailable: ${it.message ?: "no picker app"}") }
+    }
+
     private fun launchDefaultFolderPicker() {
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            request.initialDirectory?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+            safInitialDirectory(request.initialDirectory)?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
         }
         runCatching { startActivityForResult(picker, REQUEST_DEFAULT_DIRECTORY) }
             .onFailure { showMessage("Android's folder picker is unavailable: ${it.message ?: "no picker app"}") }
@@ -245,8 +279,14 @@ class FileSelectActivity : Activity() {
                     rememberDefaultDirectory(request.clientId, value)
                 }
                 if (resultCode == RESULT_OK && data != null) {
+                    val action=data.getStringExtra(FileSelectionContract.EXTRA_RESULT_FILE_ACTION)
+                    if(action!=null && request.fileActions.none { it.id==action }) { finishWithCancel();return }
                     if (data.getBooleanExtra(FileSelectionContract.EXTRA_FALLBACK_TO_SOURCES, false)) {
                         sourceMessage = data.getStringExtra(FileSelectionContract.EXTRA_FAILURE_MESSAGE)
+                        showSourceChooser()
+                    } else if (request.writable &&
+                        !data.getBooleanExtra(FileSelectionContract.EXTRA_RESULT_IS_NEW_FILE, false)) {
+                        sourceMessage = "Choose Android files to open an editable document, or use InfiniFolder to create a new one."
                         showSourceChooser()
                     } else {
                         // InfiniFolder returns relay URIs in ClipData. Retain
@@ -264,6 +304,36 @@ class FileSelectActivity : Activity() {
             } else if (inSourceChooser) {
                 showSourceChooser()
             } else finishWithCancel()
+            REQUEST_NEW_FILE_DIRECTORY -> {
+                val type = request.newFileType
+                val resultData = data
+                val directory = resultData?.data
+                if (resultCode != RESULT_OK || resultData == null || directory == null || type == null) {
+                    if (inSourceChooser) showSourceChooser() else finishWithCancel()
+                    return
+                }
+                retainGrant(resultData)
+                InfiniSelect.setDefaultDirectory(this, request.clientId, directory)
+                val grantFlags = resultData.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                val result = Intent().setData(directory).apply {
+                    addFlags(grantFlags)
+                    clipData = android.content.ClipData.newRawUri("New file directory", directory)
+                    putExtra(FileSelectionContract.EXTRA_RESULT_IS_NEW_FILE, true)
+                    putExtra(FileSelectionContract.EXTRA_RESULT_DIRECTORY, directory.toString())
+                    putExtra(FileSelectionContract.EXTRA_RESULT_DIRECTORY_REFERENCE, directory.toString())
+                    putExtra(FileSelectionContract.EXTRA_RESULT_DIRECTORY_NAME,
+                        directory.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/') ?: "")
+                    putExtra(FileSelectionContract.EXTRA_RESULT_NEW_FILE_MIME_TYPE, type.mimeType)
+                    type.normalizedExtension?.let {
+                        putExtra(FileSelectionContract.EXTRA_RESULT_NEW_FILE_EXTENSION, it)
+                    }
+                    putExtra(FileSelectionContract.EXTRA_RESULT_SCROLL_Y, 0)
+                }
+                setResult(RESULT_OK, result)
+                finish()
+            }
             REQUEST_DEFAULT_DIRECTORY -> {
                 if (resultCode == RESULT_OK) {
                     data?.data?.let { uri ->
@@ -276,7 +346,8 @@ class FileSelectActivity : Activity() {
             }
             REQUEST_INFINIFOLDER_SAVE -> {
                 data?.let { result ->
-                    val directory = result.getStringExtra(FileSelectionContract.EXTRA_SAVE_DIRECTORY)
+                    val directory = result.getStringExtra(FileSelectionContract.EXTRA_SAVE_DIRECTORY_REFERENCE)
+                        ?: result.getStringExtra(FileSelectionContract.EXTRA_SAVE_DIRECTORY)
                         ?: result.getStringExtra(FileSelectionContract.EXTRA_RESULT_DIRECTORY)
                     directory?.let { rememberDefaultDirectory(saveRequest?.clientId, it) }
                 }
@@ -381,13 +452,24 @@ class FileSelectActivity : Activity() {
         val uris = linkedSetOf<Uri>()
         data.data?.let(uris::add)
         data.clipData?.let { clip ->
-            for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let(uris::add)
+            for (index in 0 until clip.itemCount) clip.getItemAt(index).uri
+                ?.takeUnless { it.authority?.endsWith(".selection", ignoreCase = true) == true }
+                ?.let(uris::add)
         }
-        uris.forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, flags) } }
+        uris.filterNot { it.authority?.endsWith(".selection", ignoreCase = true) == true }
+            .forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, flags) } }
     }
 
     private fun returnToCaller(result: Int, data: Intent) {
         if (result != RESULT_OK) { setResult(result, data); finish(); return }
+        if (data.getBooleanExtra(FileSelectionContract.EXTRA_RESULT_IS_NEW_FILE, false)) {
+            if (request.newFileType == null) { finishWithCancel(); return }
+            rememberDirectoryFromResult(request.clientId, data)
+            retainGrant(data)
+            setResult(RESULT_OK, data)
+            finish()
+            return
+        }
         val items = selectedItems(data)
         if (items.isEmpty()) { finishWithCancel(); return }
 
@@ -397,22 +479,50 @@ class FileSelectActivity : Activity() {
             InfiniSelect.createMetadataXml(this, items) else null
         val first = items.first()
         val primary = playlistUri ?: first.uri
+        val grantedPrimary = primary
         val primaryMime = if (playlistUri != null) InfiniSelect.JSPF_MIME else first.mimeType
-        // The picker may return cross-app content URIs (for example, InfiniFolder
-        // relay URIs). Re-grant every selected URI to our caller before forwarding
-        // them in ClipData; otherwise Android can reject finish() while delivering
-        // a multi-item result, crashing the picker and dropping the selection.
         val recipientPackage = callingPackage ?: callingActivity?.packageName
-        if (recipientPackage != null && recipientPackage != packageName) {
-            val forwardedUris = buildList {
-                add(primary)
-                items.forEach { add(it.uri) }
-                items.mapNotNullTo(this) { it.directoryCoverUri }
-                metadataUri?.let(::add)
-            }.distinct()
+        val externalRecipient = recipientPackage != null && recipientPackage != packageName
+        // Metadata can contain canonical SAF locations which this UID cannot grant.
+        // Only links for which we hold a grant (or own the provider) enter ClipData.
+        // The remembered browser location is identity/state, never a file grant.
+        val grantableAccessUris = buildSet {
+            add(primary)
+            items.forEach { item ->
+                add(item.uri)
+                item.directoryUri?.let(::add)
+                item.directoryCoverUri?.let(::add)
+            }
+            metadataUri?.let(::add)
+        }.filter { uri ->
+            uri.scheme.equals("content", true) && (
+                uri.authority == "$packageName.infiniselect.documents" ||
+                    checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }.mapTo(hashSetOf(), Uri::toString)
+        val clipUris = SelectionGrantPolicy.collectUris(
+            primary = GrantableSelectionUri(primary.toString()),
+            items = items.map { GrantableSelectionUri(it.uri.toString(), it.sourceReference) },
+            directories = items.map { GrantableSelectionUri(it.directoryUri?.toString(), it.directoryReference) },
+            covers = items.map { GrantableSelectionUri(it.directoryCoverUri?.toString(), it.directoryCoverReference) },
+            metadata = metadataUri?.let { GrantableSelectionUri(it.toString()) },
+            grantableAccessUris = grantableAccessUris,
+        ).map(Uri::parse)
+        if (externalRecipient) {
+            val accessUrisFromPicker = buildSet {
+                data.data?.let(::add)
+                data.clipData?.let { clip ->
+                    for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let(::add)
+                }
+            }
+            val canPersistPickerGrants = data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0
             runCatching {
-                forwardedUris.forEach { uri ->
-                    grantUriPermission(recipientPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                check(primary in clipUris) { "The selected file has no transferable read grant" }
+                clipUris.forEach { uri ->
+                    val canPersist = canPersistPickerGrants && uri in accessUrisFromPicker
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or if (canPersist)
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION else 0
+                    grantUriPermission(recipientPackage, uri, flags)
                 }
             }.onFailure { error ->
                 setResult(RESULT_CANCELED, Intent().putExtra(
@@ -423,7 +533,7 @@ class FileSelectActivity : Activity() {
                 return
             }
         }
-        data.setDataAndType(primary, primaryMime)
+        data.setDataAndType(grantedPrimary, primaryMime)
         data.putExtra(FileSelectionContract.EXTRA_RESULT_URI, first.uri.toString())
         data.putExtra(FileSelectionContract.EXTRA_RESULT_NAME, first.name)
         data.putExtra(FileSelectionContract.EXTRA_RESULT_MIME, first.mimeType)
@@ -432,36 +542,43 @@ class FileSelectActivity : Activity() {
         data.putStringArrayListExtra(FileSelectionContract.EXTRA_RESULT_NAMES, ArrayList(items.map { it.name }))
         data.putStringArrayListExtra(FileSelectionContract.EXTRA_RESULT_MIMES, ArrayList(items.map { it.mimeType }))
         data.putExtra(FileSelectionContract.EXTRA_RESULT_SIZES, items.map { it.sizeBytes ?: -1L }.toLongArray())
+        val authoritativeUris = ArrayList(items.map { it.sourceReference ?: it.uri.toString() })
+        data.putExtra(FileSelectionContract.EXTRA_RESULT_AUTHORITATIVE_URI, authoritativeUris.firstOrNull())
+        data.putStringArrayListExtra(FileSelectionContract.EXTRA_RESULT_AUTHORITATIVE_URIS, authoritativeUris)
+        data.putStringArrayListExtra(FileSelectionContract.EXTRA_RESULT_SOURCE_REFERENCES, authoritativeUris)
         data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_URIS,
             ArrayList(items.map { it.directoryUri?.toString().orEmpty() }))
         data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_NAMES,
             ArrayList(items.map { it.directoryName.orEmpty() }))
+        val authoritativeDirectories = ArrayList(items.map {
+            it.directoryReference ?: it.directoryUri?.toString().orEmpty()
+        })
+        data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_AUTHORITATIVE_URIS,
+            authoritativeDirectories)
+        data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_REFERENCES, authoritativeDirectories)
         data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_URIS,
             ArrayList(items.map { it.directoryCoverUri?.toString().orEmpty() }))
+        val authoritativeCovers = ArrayList(items.map {
+            it.directoryCoverReference ?: it.directoryCoverUri?.toString().orEmpty()
+        })
+        data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_AUTHORITATIVE_URIS,
+            authoritativeCovers)
+        data.putStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_REFERENCES, authoritativeCovers)
         playlistUri?.let { data.putExtra(FileSelectionContract.EXTRA_RESULT_PLAYLIST_URI, it.toString()) }
         metadataUri?.let { data.putExtra(FileSelectionContract.EXTRA_RESULT_METADATA_URI, it.toString()) }
         data.putExtra("displayName", if (playlistUri != null) "Selection.jspf" else first.name)
         data.putExtra("mimeType", primaryMime)
-        // Consumers may keep a working queue beyond this Activity's lifetime.
-        // Providers that support persisted URI grants can then let them retain
-        // access; unsupported providers simply reject takePersistableUriPermission.
         val persistableGrant = data.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-        data.flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or persistableGrant or
-            (data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        val clipUris = if (playlistUri != null) {
-            // The JSPF holds the individual file and cover-image URI metadata.
-            // The app grants those directly, so only return the compact playlist
-            // document in ClipData instead of hundreds of duplicate grant items.
-            listOfNotNull(primary, metadataUri)
-        } else buildList {
-            addAll(items.map { it.uri })
-            addAll(items.mapNotNull { it.directoryCoverUri }.distinct())
-            metadataUri?.let(::add)
-        }.distinct()
-        data.clipData = android.content.ClipData.newRawUri(
-            if (playlistUri != null) "Selection.jspf" else first.name, clipUris.first()).apply {
+        // This unexported Activity normally returns to the same application UID.
+        // Grants received from Folder/SAF already belong to that UID. Re-granting
+        // while finishing is unnecessary and makes Android reject metadata URIs.
+        data.flags = if (externalRecipient) Intent.FLAG_GRANT_READ_URI_PERMISSION or persistableGrant or
+            (data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) else 0
+        data.removeExtra(Intent.EXTRA_STREAM)
+        data.clipData = clipUris.firstOrNull()?.let { firstClip -> android.content.ClipData.newRawUri(
+            if (playlistUri != null) "Selection.jspf" else first.name, firstClip).apply {
             clipUris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) }
-        }
+        } }
         setResult(result, data)
         finish()
     }
@@ -480,6 +597,12 @@ class FileSelectActivity : Activity() {
         val directoryUris = data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_URIS).orEmpty()
         val directoryNames = data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_NAMES).orEmpty()
         val directoryCoverUris = data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_URIS).orEmpty()
+        val sourceReferences = data.getStringArrayListExtra(FileSelectionContract.EXTRA_RESULT_AUTHORITATIVE_URIS)
+            ?: data.getStringArrayListExtra(FileSelectionContract.EXTRA_RESULT_SOURCE_REFERENCES).orEmpty()
+        val directoryReferences = data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_AUTHORITATIVE_URIS)
+            ?: data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_REFERENCES).orEmpty()
+        val directoryCoverReferences = data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_AUTHORITATIVE_URIS)
+            ?: data.getStringArrayListExtra(FileSelectionContract.EXTRA_ITEM_DIRECTORY_COVER_REFERENCES).orEmpty()
         return candidates.mapIndexed { index, uri ->
             val suppliedName = names.getOrNull(index)?.takeIf(String::isNotBlank)
             val suppliedMime = mimes.getOrNull(index)?.takeIf(String::isNotBlank)
@@ -504,9 +627,16 @@ class FileSelectActivity : Activity() {
                     ?: contentResolver.getType(uri) ?: data.getStringExtra(FileSelectionContract.EXTRA_RESULT_MIME)
                     ?: "application/octet-stream",
                 suppliedSize ?: queried.second,
+                sourceReference = sourceReferences.getOrNull(index)?.takeIf(String::isNotBlank)
+                    ?: uri.toString().takeUnless { uri.authority.orEmpty().endsWith(".selection", true) }
+                    ?: throw IllegalArgumentException("Selection relay omitted its authoritative URI"),
                 directoryUri = directoryUris.getOrNull(index)?.takeIf(String::isNotBlank)?.let(Uri::parse),
                 directoryName = directoryNames.getOrNull(index)?.takeIf(String::isNotBlank),
+                directoryReference = directoryReferences.getOrNull(index)?.takeIf(String::isNotBlank)
+                    ?: directoryUris.getOrNull(index)?.takeIf(String::isNotBlank),
                 directoryCoverUri = directoryCoverUris.getOrNull(index)?.takeIf(String::isNotBlank)?.let(Uri::parse),
+                directoryCoverReference = directoryCoverReferences.getOrNull(index)?.takeIf(String::isNotBlank)
+                    ?: directoryCoverUris.getOrNull(index)?.takeIf(String::isNotBlank),
                 directoryArtworkMetadataResolved = directoryUris.getOrNull(index)?.isNotBlank() == true)
         }
     }
@@ -528,6 +658,12 @@ class FileSelectActivity : Activity() {
             allowMultiple = getBooleanExtra(FileSelectionContract.EXTRA_ALLOW_MULTIPLE, false),
             initialDirectory = getParcelableExtraCompat(FileSelectionContract.EXTRA_INITIAL_DIRECTORY),
             supportedExtensions = getStringArrayListExtra(FileSelectionContract.EXTRA_SUPPORTED_EXTENSIONS).orEmpty(),
+            preferredViewMode = FileViewMode.fromWire(getStringExtra(FileSelectionContract.EXTRA_PREFERRED_VIEW_MODE)),
+            fileActions = SelectionAction.fromWire(getStringArrayListExtra(FileSelectionContract.EXTRA_FILE_ACTION_IDS).orEmpty(),
+                getStringArrayListExtra(FileSelectionContract.EXTRA_FILE_ACTION_LABELS).orEmpty()),
+            newFileType = getStringExtra(FileSelectionContract.EXTRA_NEW_FILE_MIME_TYPE)?.let {
+                NewFileType(it, getStringExtra(FileSelectionContract.EXTRA_NEW_FILE_EXTENSION))
+            },
             hideUnsupported = getBooleanExtra(FileSelectionContract.EXTRA_HIDE_UNSUPPORTED, false),
             initialScrollY = getIntExtra(FileSelectionContract.EXTRA_INITIAL_SCROLL_Y, 0).coerceAtLeast(0),
             multipleSelectionDelivery = runCatching {
@@ -575,5 +711,6 @@ class FileSelectActivity : Activity() {
         private const val REQUEST_BACKEND = 4104
         private const val REQUEST_INFINIFOLDER_SAVE = 4105
         private const val REQUEST_SAF_SAVE = 4106
+        private const val REQUEST_NEW_FILE_DIRECTORY = 4107
     }
 }
