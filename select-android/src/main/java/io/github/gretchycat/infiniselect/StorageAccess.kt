@@ -109,14 +109,25 @@ object StorageAccess {
     @JvmStatic fun persist(context: Context, uri: Uri, grantedFlags: Int): Boolean =
         persist(context, Intent().setData(uri).addFlags(grantedFlags))
 
-    /** Open a directory in Folder, or the library's source chooser when Folder is absent. */
+    /** Browse a directory in Folder; the system document browser is an absent-companion fallback. */
     @JvmStatic fun browseDirectory(context: Context, directory: Uri) {
         val folderInstalled = runCatching { context.packageManager.getApplicationInfo("com.infinifolder", 0); true }.getOrDefault(false)
-        val intent = if (folderInstalled) Intent(Intent.ACTION_VIEW).setPackage("com.infinifolder")
+        fun browser(packageName: String) = Intent(Intent.ACTION_VIEW).setPackage(packageName)
             .setDataAndType(directory, DIRECTORY_MIME_TYPE)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        else directoryIntent(context, directory)
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            .putExtra(DocumentsContract.EXTRA_INITIAL_URI, directory)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (folderInstalled) {
+            context.startActivity(browser("com.infinifolder"))
+            return
+        }
+        for (systemFiles in listOf("com.google.android.documentsui", "com.android.documentsui")) {
+            val fallback = browser(systemFiles)
+            if (fallback.resolveActivity(context.packageManager) != null) {
+                context.startActivity(fallback)
+                return
+            }
+        }
+        context.startActivity(directoryIntent(context, directory).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Forward only access the caller holds; an owning provider already has access. */
