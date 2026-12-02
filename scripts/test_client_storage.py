@@ -9,7 +9,8 @@ class BoundaryTest(unittest.TestCase):
             return guard.check(root)
     def test_picker_and_permission_bypasses_are_rejected(self):
         for source in ['Intent(Intent.ACTION_OPEN_DOCUMENT)', 'Intent("android.intent.action.OPEN_DOCUMENT_TREE")',
-            'ActivityResultContracts.GetContent()', 'resolver.takePersistableUriPermission(uri, flags)',
+            'ActivityResultContracts.GetContent()', 'import androidx.activity.result.contract.ActivityResultContracts.GetContent',
+            'import android.provider.DocumentsContract as RawDocuments', 'resolver.takePersistableUriPermission(uri, flags)',
             'resolver.persistedUriPermissions', 'DocumentsContract.getDocumentId(uri)']:
             with self.subTest(source=source):self.assertTrue(self.scan(source))
     def test_library_calls_and_provider_publication_are_allowed(self):

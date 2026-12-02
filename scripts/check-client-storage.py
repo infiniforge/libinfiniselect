@@ -4,7 +4,8 @@ from pathlib import Path
 import argparse,re,sys
 
 SKIP={'.git','.gradle','.kotlin','build','libraries','dependencies','third_party','third-party','vendor','external','node_modules'}
-BANNED=re.compile(r'\b(?:Intent\.)?ACTION_(?:OPEN_DOCUMENT_TREE|OPEN_DOCUMENT|CREATE_DOCUMENT|GET_CONTENT)\b|android\.intent\.action\.(?:OPEN_DOCUMENT_TREE|OPEN_DOCUMENT|CREATE_DOCUMENT|GET_CONTENT)|ActivityResultContracts\.(?:OpenDocumentTree|OpenDocument|OpenMultipleDocuments|CreateDocument|GetContent|GetMultipleContents)\s*\(|\b(?:takePersistableUriPermission|releasePersistableUriPermission|persistedUriPermissions)\b|(?:com\.google\.android|com\.android)\.documentsui')
+BANNED=re.compile(r'\b(?:Intent\.)?ACTION_(?:OPEN_DOCUMENT_TREE|OPEN_DOCUMENT|CREATE_DOCUMENT|GET_CONTENT)\b|android\.intent\.action\.(?:OPEN_DOCUMENT_TREE|OPEN_DOCUMENT|CREATE_DOCUMENT|GET_CONTENT)|ActivityResultContracts\.(?:OpenDocumentTree|OpenDocument|OpenMultipleDocuments|CreateDocument|GetContent|GetMultipleContents)\b|\b(?:takePersistableUriPermission|releasePersistableUriPermission|persistedUriPermissions)\b|(?:com\.google\.android|com\.android)\.documentsui')
+DOCUMENT_IMPORT=re.compile(r'^\s*import\s+android\.provider\.DocumentsContract\b')
 DOCUMENT_CALL=re.compile(r'\bDocumentsContract\.(?:getDocumentId|getTreeDocumentId|buildDocumentUriUsingTree|findDocumentPath|getDocumentThumbnail|isTreeUri|createDocument|deleteDocument|renameDocument)\s*\(')
 
 def check(root):
@@ -22,7 +23,7 @@ def check(root):
             for n,line in enumerate(text.splitlines(),1):
                 trimmed=line.lstrip()
                 if trimmed.startswith(('//','*','/*')):continue
-                if BANNED.search(line) or (not server and DOCUMENT_CALL.search(line)):
+                if BANNED.search(line) or (not server and (DOCUMENT_CALL.search(line) or DOCUMENT_IMPORT.search(line))):
                     problems.append(f'{p.relative_to(root)}:{n}: {trimmed}')
     return problems
 
