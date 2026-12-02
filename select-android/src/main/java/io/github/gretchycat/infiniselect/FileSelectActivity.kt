@@ -357,6 +357,9 @@ class FileSelectActivity : Activity() {
                             finish()
                         } else returnToCaller(resultCode, data)
                     }
+                } else if (data?.hasExtra(FileSelectionContract.EXTRA_FAILURE_MESSAGE) == true) {
+                    sourceMessage = data.getStringExtra(FileSelectionContract.EXTRA_FAILURE_MESSAGE)
+                    showSourceChooser()
                 } else finishWithCancel()
             }
             REQUEST_SAF, REQUEST_BACKEND -> if (resultCode == RESULT_OK && data != null) {
@@ -501,6 +504,8 @@ class FileSelectActivity : Activity() {
     }.getOrNull()
 
     private fun finishSaveFailure(message: String) {
+        if (intent.getBooleanExtra(StorageAccess.EXTRA_PROMPT_FILE_NAME, false))
+            android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
         setResult(RESULT_CANCELED, Intent().putExtra(FileSelectionContract.EXTRA_SAVE_ERROR, message))
         finish()
     }

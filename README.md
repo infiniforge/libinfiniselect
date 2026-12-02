@@ -300,3 +300,11 @@ the pinned dependency. Shared viewer builds run it on their own source too.
 It rejects SAF picker/grant/document-client bypasses while allowing app-owned
 DocumentsProvider servers to publish standard Android contracts. Unit policy
 coverage ensures an installed-but-failed Folder never selects SAF.
+
+Directory grants include a scoped tree reference so clients can enumerate and
+open children with opaque document IDs. App-owned directory browsing shares only
+the selected provider subtree; directory publishers implement descendant checks.
+The library never constructs an external provider's document ID from a filesystem
+path. Android instrumentation coverage includes opaque tree identities and nested
+directory preservation; compile these tests separately from executing them on a
+handset.

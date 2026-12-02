@@ -31,6 +31,18 @@ class StorageAccessDeviceTest {
         assertTrue(intent.getBooleanExtra(StorageAccess.EXTRA_WRITABLE, false))
         assertNotEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, intent.action)
     }
+    @Test fun testDirectoryTreeKeepsItsOpaqueRootAndDocumentIdentity() {
+        val document = android.provider.DocumentsContract.buildDocumentUri("test.documents", "opaque/root")
+        val tree = DocumentAccess.directoryTree(document)
+        assertEquals("opaque/root", android.provider.DocumentsContract.getTreeDocumentId(tree))
+        val access = DocumentAccess.directoryDocument(tree)
+        assertEquals("opaque/root", android.provider.DocumentsContract.getDocumentId(access))
+    }
+    @Test fun testDirectoryDocumentDoesNotResetANestedSelectionToItsTreeRoot() {
+        val tree = android.provider.DocumentsContract.buildTreeDocumentUri("test.documents", "root")
+        val child = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "root/child")
+        assertEquals(child, DocumentAccess.directoryDocument(child))
+    }
     @Test fun testTemporarySelectionIsNotPersisted() {
         val uri = InfiniSelect.createDocument(context, "temporary", "application/octet-stream", byteArrayOf(1))
         assertFalse(StorageAccess.persist(context, Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)))

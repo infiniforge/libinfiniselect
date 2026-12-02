@@ -32,8 +32,15 @@ object DocumentAccess {
     @JvmStatic fun documentPath(context: Context, uri: Uri): List<String>? =
         DocumentsContract.findDocumentPath(context.contentResolver, uri)?.path
 
-    @JvmStatic fun directoryDocument(uri: Uri): Uri = if (DocumentsContract.isTreeUri(uri))
-        DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)) else uri
+    @JvmStatic fun directoryDocument(uri: Uri): Uri = if (DocumentsContract.isTreeUri(uri)) {
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrElse { DocumentsContract.getTreeDocumentId(uri) }
+        DocumentsContract.buildDocumentUriUsingTree(uri, id)
+    } else uri
+
+    /** A directory grant must cover child documents, whose IDs are opaque. */
+    @JvmStatic fun directoryTree(uri: Uri): Uri = DocumentsContract.buildTreeDocumentUri(
+        requireNotNull(uri.authority), if (DocumentsContract.isTreeUri(uri)) DocumentsContract.getTreeDocumentId(uri)
+            else DocumentsContract.getDocumentId(uri))
 
     @JvmStatic fun createDocument(context: Context, parent: Uri, mime: String, name: String): Uri? =
         DocumentsContract.createDocument(context.contentResolver, directoryDocument(parent), mime, name)

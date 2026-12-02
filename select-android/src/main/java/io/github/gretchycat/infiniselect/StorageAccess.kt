@@ -112,10 +112,16 @@ object StorageAccess {
     /** Browse a directory in Folder; the system document browser is an absent-companion fallback. */
     @JvmStatic fun browseDirectory(context: Context, directory: Uri) {
         val folderInstalled = runCatching { context.packageManager.getApplicationInfo("com.infinifolder", 0); true }.getOrDefault(false)
+        val owner = context.packageManager.resolveContentProvider(directory.authority.orEmpty(), 0)
+        val tree = if (owner?.applicationInfo?.uid == context.applicationInfo.uid && DocumentsContract.isDocumentUri(context, directory))
+            DocumentAccess.directoryTree(directory) else null
+        val access = tree?.let(DocumentAccess::directoryDocument) ?: directory
         fun browser(packageName: String) = Intent(Intent.ACTION_VIEW).setPackage(packageName)
-            .setDataAndType(directory, DIRECTORY_MIME_TYPE)
-            .putExtra(DocumentsContract.EXTRA_INITIAL_URI, directory)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            .setDataAndType(access, DIRECTORY_MIME_TYPE)
+            .putExtra(DocumentsContract.EXTRA_INITIAL_URI, access)
+            .apply { clipData = android.content.ClipData.newRawUri("Folder", tree ?: access) }
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         if (folderInstalled) {
             context.startActivity(browser("com.infinifolder"))
             return
