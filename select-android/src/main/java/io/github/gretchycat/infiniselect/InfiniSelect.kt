@@ -1,12 +1,16 @@
 package io.github.gretchycat.infiniselect
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.content.Intent
 import android.os.ResultReceiver
 import android.database.Cursor
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.provider.OpenableColumns
 import java.io.File
 
@@ -197,12 +201,134 @@ object InfiniSelect {
         )
     }
 
-    /** Ask InfiniFolder to choose and write into a storage-provider location, falling back to SAF. */
-    fun save(activity: Activity, request: SaveRequest, requestCode: Int) {
-        val effective = if (request.initialDirectory == null) {
-            request.copy(initialDirectory = defaultDirectory(activity, request.clientId))
-        } else request
-        activity.startActivityForResult(effective.toIntent(activity), requestCode)
+    /** Let the user rename a new copy, then choose its destination. */
+    fun saveAs(
+        activity: Activity,
+        request: SaveRequest,
+        requestCode: Int,
+        onCancel: (() -> Unit)? = null,
+    ) {
+        val density = activity.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val nameInput = EditText(activity).apply {
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setText(request.fileName)
+            setSelectAllOnFocus(true)
+        }
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(TextView(activity).apply {
+                text = "Choose a filename, then choose where to save the copy."
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(nameInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        }
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("Save As")
+            .setView(content)
+            .setPositiveButton("Choose Location", null)
+            .setNegativeButton("Cancel") { _, _ -> onCancel?.invoke() }
+            .create()
+        dialog.setOnCancelListener { onCancel?.invoke() }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val leafName = nameInput.text.toString().trim()
+                val effective = try {
+                    request.copy(
+                        fileName = leafName,
+                        initialDirectory = request.initialDirectory ?: defaultDirectory(activity, request.clientId),
+                    )
+                } catch (error: IllegalArgumentException) {
+                    nameInput.error = error.message ?: "Enter a valid filename"
+                    return@setOnClickListener
+                }
+                runCatching { activity.startActivityForResult(effective.toIntent(activity), requestCode) }
+                    .onSuccess { dialog.dismiss() }
+                    .onFailure { nameInput.error = it.message ?: "Cannot open a save destination" }
+            }
+        }
+        dialog.show()
+    }
+
+    /** Backwards-compatible name for [saveAs]. */
+    @Deprecated("Use saveAs; this flow always chooses a destination")
+    fun save(activity: Activity, request: SaveRequest, requestCode: Int) = saveAs(activity, request, requestCode)
+
+    /** Show the common choices for leaving a viewer with unsaved edits. */
+    fun showUnsavedChangesOptions(
+        activity: Activity,
+        onSave: () -> Unit,
+        onSaveAs: () -> Unit,
+        onDiscard: () -> Unit,
+        onCancel: () -> Unit = {},
+    ) {
+        val density = activity.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(TextView(activity).apply {
+                text = "Save your changes before leaving?"
+                textSize = 16f
+                setPadding(0, 0, 0, dp(8))
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        lateinit var dialog: AlertDialog
+        listOf(
+            "Save" to onSave,
+            "Save As…" to onSaveAs,
+            "Discard" to onDiscard,
+            "Cancel" to onCancel,
+        ).forEach { (label, action) ->
+            content.addView(android.widget.Button(activity).apply {
+                text = label
+                isAllCaps = false
+                setOnClickListener {
+                    dialog.dismiss()
+                    action()
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        dialog = AlertDialog.Builder(activity)
+            .setTitle("Unsaved changes")
+            .setView(content)
+            .create()
+        dialog.setOnCancelListener { onCancel() }
+        dialog.show()
+    }
+
+    /**
+     * Present the shared recovery choices after a viewer's save attempt fails.
+     * Enable overwrite only when the caller can safely identify a revision conflict.
+     */
+    fun showSaveFailureOptions(
+        activity: Activity,
+        reason: String,
+        overwriteAllowed: Boolean = false,
+        onOverwrite: (() -> Unit)? = null,
+        onSaveAs: () -> Unit,
+    ) {
+        val canOverwrite = overwriteAllowed && onOverwrite != null
+        AlertDialog.Builder(activity)
+            .setTitle(if (canOverwrite) "File changed" else "Could not save")
+            .setMessage(
+                if (canOverwrite) {
+                    "$reason\n\nOverwrite the current file with your edits, or save a separate copy?"
+                } else {
+                    "$reason\n\nChoose a location to save a copy."
+                }
+            )
+            .setNegativeButton("Cancel", null)
+            .apply {
+                if (canOverwrite) {
+                    setPositiveButton("Overwrite") { _, _ -> onOverwrite?.invoke() }
+                    setNeutralButton("Save As…") { _, _ -> onSaveAs() }
+                } else {
+                    setPositiveButton("Save As…") { _, _ -> onSaveAs() }
+                }
+            }
+            .show()
     }
 
     /** Publish bytes as a short-lived readable source for [save]. */

@@ -14,9 +14,9 @@ object StorageAccess {
     data class Capabilities(val readable: Support, val writable: Support, val directory: Boolean,
         val seekable: Support = Support.UNKNOWN, val persisted: Boolean = false)
 
-    fun openRead(context: Context, uri: Uri): java.io.InputStream =
+    @JvmStatic fun openRead(context: Context, uri: Uri): java.io.InputStream =
         context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException("Provider returned no readable stream")
-    fun openWrite(context: Context, uri: Uri): java.io.OutputStream =
+    @JvmStatic fun openWrite(context: Context, uri: Uri): java.io.OutputStream =
         context.contentResolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException("Provider returned no writable stream")
     /** Random access is provider-dependent; pipes remain pipes and are never copied to a temporary file. */
     fun openDescriptor(context: Context, uri: Uri, writable: Boolean = false): ParcelFileDescriptor =
@@ -50,25 +50,107 @@ object StorageAccess {
                 Support.SUPPORTED else Support.UNSUPPORTED, directory, persisted = persisted)
     }
 
-    /** Request a grantable tree, preferring Infinifolder's standard provider when installed. */
+    const val DIRECTORY_MIME_TYPE = "vnd.android.document/directory"
+    const val EXTRA_DIRECTORY_ONLY = "io.github.gretchycat.infiniselect.DIRECTORY_ONLY"
+    const val EXTRA_PROMPT_FILE_NAME = "io.github.gretchycat.infiniselect.PROMPT_FILE_NAME"
+    const val EXTRA_REQUIRE_FOLDER = "io.github.gretchycat.infiniselect.REQUIRE_FOLDER"
+    const val EXTRA_WRITABLE = "io.github.gretchycat.infiniselect.WRITABLE"
+
+    /** A library-owned file chooser; Folder is preferred and SAF is only its absent-companion fallback. */
+    @JvmStatic @JvmOverloads
+    fun openIntent(context: Context, clientId: String, displayName: String,
+        mimeType: String = "*/*", allowMultiple: Boolean = false, writable: Boolean = false): Intent =
+        Intent(context, FileSelectActivity::class.java).putExtras(OpenRequest(
+            clientId, displayName, listOf(mimeType), allowMultiple,
+            initialDirectory = InfiniSelect.defaultDirectory(context, clientId), writable = writable,
+        ).toBundle())
+
+    /** Compatibility destination contract for clients that emit their bytes after selection. */
+    @JvmStatic
+    fun createDocumentIntent(context: Context, clientId: String, displayName: String,
+        name: String, mimeType: String): Intent {
+        val emptyDocument = InfiniSelect.createDocument(context, name, mimeType, byteArrayOf())
+        return SaveRequest(clientId, displayName, name, mimeType, emptyDocument, 0L,
+            InfiniSelect.defaultDirectory(context, clientId)).toIntent(context).putExtra(EXTRA_PROMPT_FILE_NAME, true)
+    }
+
+    @JvmStatic @JvmOverloads
     fun directoryIntent(context: Context, initialDirectory: Uri? = null, writable: Boolean = false): Intent =
+        Intent(context, FileSelectActivity::class.java).putExtras(OpenRequest(
+            context.packageName, "Choose folder", listOf(DIRECTORY_MIME_TYPE),
+            initialDirectory = initialDirectory, writable = writable,
+        ).toBundle()).putExtra(EXTRA_DIRECTORY_ONLY, true)
+
+    fun selectDirectory(activity: Activity, requestCode: Int, initialDirectory: Uri? = null, writable: Boolean = false) {
+        activity.startActivityForResult(directoryIntent(activity, initialDirectory, writable), requestCode)
+    }
+
+    /** Folder's storage-owner bootstrap: obtain an Android provider grant, never select via itself. */
+    @JvmStatic @JvmOverloads
+    fun providerDirectoryIntent(context: Context, initialDirectory: Uri? = null, writable: Boolean = true): Intent {
+        check(context.packageName == "com.infinifolder") { "Provider authorization belongs to InfiniFolder" }
+        return safDirectoryIntent(initialDirectory, writable)
+    }
+
+    internal fun safDirectoryIntent(initialDirectory: Uri?, writable: Boolean): Intent =
         Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
             if (writable) addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            val initial = initialDirectory ?: context.packageManager.resolveContentProvider("com.infinifolder.documents", 0)
-                ?.let { DocumentsContract.buildDocumentUri(it.authority, "root") }
-            initial?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+            initialDirectory?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
         }
-    fun selectDirectory(activity: Activity, requestCode: Int, initialDirectory: Uri? = null, writable: Boolean = false) {
-        activity.startActivityForResult(directoryIntent(activity, initialDirectory, writable), requestCode)
+
+    @JvmStatic fun persistedPermissions(context: Context): List<android.content.UriPermission> =
+        context.contentResolver.persistedUriPermissions
+
+    @JvmStatic fun release(context: Context, uri: Uri, flags: Int) =
+        context.contentResolver.releasePersistableUriPermission(uri, flags)
+
+    @JvmStatic fun persist(context: Context, uri: Uri, grantedFlags: Int): Boolean =
+        persist(context, Intent().setData(uri).addFlags(grantedFlags))
+
+    /** Open a directory in Folder, or the library's source chooser when Folder is absent. */
+    @JvmStatic fun browseDirectory(context: Context, directory: Uri) {
+        val folderInstalled = runCatching { context.packageManager.getApplicationInfo("com.infinifolder", 0); true }.getOrDefault(false)
+        val intent = if (folderInstalled) Intent(Intent.ACTION_VIEW).setPackage("com.infinifolder")
+            .setDataAndType(directory, DIRECTORY_MIME_TYPE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        else directoryIntent(context, directory)
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    /** Forward only access the caller holds; an owning provider already has access. */
+    @JvmStatic fun grantTo(context: Context, uri: Uri, recipient: String): Boolean {
+        if (uri.scheme != "content") return true
+        val recipientUid = runCatching { context.packageManager.getApplicationInfo(recipient, 0).uid }.getOrNull() ?: return false
+        val ownerUid = context.packageManager.resolveContentProvider(uri.authority.orEmpty(), 0)?.applicationInfo?.uid
+        if (ownerUid == recipientUid) return true
+        fun granted(flag: Int) = context.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(), flag) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted(Intent.FLAG_GRANT_READ_URI_PERMISSION)) return false
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            (if (granted(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+        return runCatching { context.grantUriPermission(recipient, uri, flags); true }.getOrDefault(false)
+    }
+
+    /** Retain an already granted document; callers may handle SecurityException. */
+    @JvmStatic fun retain(context: Context, uri: Uri, grantedAccess: Int) {
+        if (InfiniSelect.isTemporaryAccessUri(uri)) throw SecurityException("Temporary access cannot be persisted")
+        val flags = grantedAccess and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (flags == 0) throw SecurityException("No document access was granted")
+        when (flags) {
+            Intent.FLAG_GRANT_READ_URI_PERMISSION -> context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION -> context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            else -> context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+    }
+
     /** Persist only flags actually granted by the result. Returns false for temporary relay references. */
-    fun persist(context: Context, result: Intent): Boolean {
+    @JvmStatic fun persist(context: Context, result: Intent): Boolean {
         val uri = result.data ?: return false
         if (result.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION == 0) return false
         val flags = result.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        return try { context.contentResolver.takePersistableUriPermission(uri, flags); true }
+        return try { retain(context, uri, flags); true }
         catch (_: SecurityException) { false }
     }
 }

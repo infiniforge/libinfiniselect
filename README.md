@@ -5,7 +5,7 @@ flow without depending on InfiniFolder's UI or storage implementation.
 
 ## Embedded browser
 
-Version 0.2.4 embeds the complete existing InfiniFolder browser through an Android surface. Folder owns all file views, breadcrumbs, directory navigation, menus, gestures and artwork; InfiniSelect only hosts the surface and forwards commands/results. In-app embedding requires Android 11+ and updated Folder. Other configurations use ordinary file selection, with no second browser implementation. The JSON directory/collection APIs remain available independently. See [the browser gateway](docs/embedded-browser.md) and [relay API](docs/relay-storage.md).
+Version 0.2.5 embeds the complete existing InfiniFolder browser through an Android surface and restores the hosted session when a foreground refresh finds it disconnected. Folder owns all file views, breadcrumbs, directory navigation, menus, gestures and artwork; InfiniSelect only hosts the surface and forwards commands/results. In-app embedding requires Android 11+ and updated Folder. Other configurations use ordinary file selection, with no second browser implementation. The JSON directory/collection APIs remain available independently. See [the browser gateway](docs/embedded-browser.md) and [relay API](docs/relay-storage.md).
 
 ## Use
 
@@ -61,7 +61,7 @@ When `isNewFile` is true,
 `items` is empty and the directory fields identify where the caller can save its
 new document. The caller owns the empty document model and its editor state.
 
-The library uses Android/Kotlin APIs only; it contains no native code and can
+The basic `select-android` module uses Android/Kotlin APIs only; it contains no native code and can
 be built with Android's supported target architectures. It does not depend on
 InfiniFolder. The optional InfiniFolder integration is a documented intent
 contract in `FileSelectionContract`. Its picker starts at Virtual root as
@@ -98,9 +98,9 @@ an empty placeholder file before the editor has content to save.
 
 When InfiniFolder is unavailable, the source chooser offers **New file in
 folder**. That uses Android's SAF directory picker and returns the same new-file
-result shape with the tree URI and the grants SAF actually issued. When the
-request also asks for writable existing documents, the chooser offers both
-InfiniFolder for new-file creation and Android files for editable documents.
+result shape with the tree URI and the grants SAF actually issued. Writable existing documents also use Folder. Android files are offered only
+when Folder is absent. An installed Folder failure is reported rather than
+bypassing it with SAF.
 
 Send the generated output back through `InfiniSelect.save`. A caller-owned file
 can be shared as a temporary readable URI without copying it:
@@ -257,66 +257,46 @@ folders and scan limits are reported. An optional `OpenRequest.progressReceiver`
 receives `RESULT_LOADING_STARTED`, `RESULT_LOADING_PROGRESS`, and
 `RESULT_LOADING_FAILED` while the selector closes and enumeration continues. Each
 result includes a human-readable progress label and folder/item counts. Selected items also include their
-parent directory content URI and display name in `SelectionItem`, the parallel
-`EXTRA_ITEM_DIRECTORY_URIS` / `EXTRA_ITEM_DIRECTORY_NAMES` arrays, and the
-generated JSPF InfiniSelect extension fields. `directoryReference` pairs the
-directory content URI with its authoritative location. This lets clients retain
-directory grouping and artwork context without rescanning the hierarchy.
-For recursive selections, InfiniFolder also attaches a read-granted URI to the
-first readable `cover.*` image in each directory. It passes the URI through
-`SelectionItem.directoryCoverUri` and the JSPF `directoryCoverUri` extension,
-along with `directoryCoverReference` and `directoryArtworkMetadataResolved`.
-The playlist stores URI references only, never image bytes. Viewers can show a
-folder icon immediately and load the image during their background metadata
-pass; directories without a cover keep the folder icon without repeating the
-lookup for every track.
 
-## Build
+## Storage gateway in 0.2.6
 
-Install JDK 17 or 21, Python 3 and Android SDK platform 36/build tools 35.0.0.
-Set `ANDROID_HOME` or this checkout's `local.properties`, then run:
+All application-facing SAF selection and document/grant mechanics are owned by
+this library. `StorageAccess.openIntent`, `createDocumentIntent` and
+`directoryIntent` supply Activity-result intents. They select through Folder
+when installed; writable requests follow the same rule. Folder failures offer
+retry/cancel. The Android SAF chooser is an absent-companion fallback, and a
+Folder-required request remains unavailable without it.
 
-```sh
-python3 scripts/fetch-dependencies.py
-./gradlew :select-android:assembleDebug :select-android:testDebugUnitTest
+Directory selection uses Folder's existing browser and **Use this folder**
+control. Folder returns its provider-backed access URI with actual grants and
+a separate authoritative URI. Editable documents likewise receive real provider
+references rather than read-only selection relays. Consumers must retain those
+identities separately. `DocumentAccess` owns opaque Android document mechanics;
+`StorageAccess` owns stream access and grant retention/forwarding. Folder's own
+external-provider authorization also lives here, to obtain the platform grant
+before that source can be shown in Folder.
+
+Basic picker APIs support API24+. Local shortcut collection writes require
+API26+, and embedded Folder surfaces require API30+. Optional `select-storage`
+(API26+) exposes guarded existing-document writes and the default granted-source
+provider adapter, reusing libinfinicore's revision checks and replacement/recovery
+implementation. It is not a dependency of simple picker clients. To use its
+existing-document save extension:
+
+```kotlin
+// implementation("io.github.gretchycat.libinfiniselect:select-storage:0.2.6")
+import io.github.gretchycat.infiniselect.save
+InfiniSelect.save(context, targetUri, bytes, expectedRevision, provider)
 ```
 
-There are no InfiniSuite dependencies. No parent or sibling checkout is read.
+`saveAs` and the shared unsaved/failure dialogs remain in `select-android`.
+The compatibility `createDocumentIntent` lets legacy exporters choose a name
+and destination through the library, then emit bytes into the returned writable
+URI. New exporters should publish the finished bytes and use `saveAs` so the
+library can complete the copy directly.
 
-Original code is licensed under MIT; see [LICENSE.md](LICENSE.md).
-
-## Android storage contract
-
-`StorageAccess.selectDirectory` requests a standard `ACTION_OPEN_DOCUMENT_TREE`
-result, preferring Infinifolder's DocumentsProvider when available. `OpenRequest`
-with `writable = true` requests a standard editable document. Read-only requests
-retain the floating picker for compatibility. Both routes work with Android SAF
-when Infinifolder is absent or unavailable. The provider authority is
-`com.infinifolder.documents`; document IDs are opaque and must not be decoded.
-
-Use `StorageAccess.openRead`, `openWrite`, or `openDescriptor`. The caller owns
-and closes every handle. `seekable(descriptor)` probes the handle without copying
-its contents; unsupported seeking remains explicit. `capabilities` returns
-unknown where Android metadata cannot promise a feature. An advertised capability
-does not replace the access check performed by the actual open operation.
-
-`StorageAccess.persist(context, result)` persists only flags Android actually
-granted. Temporary floating-picker relay URIs expire after 24 hours and cannot
-be persisted. SAF document/tree references last until revoked by the user or
-provider; network credentials remain private to Infinifolder. Neither route
-materializes a complete file merely to provide a URI. A decoder that requires a
-local file must explicitly choose and own its cache/staging policy.
-
-Android DocumentsContract/ContentResolver APIs support tree traversal, child
-creation and other provider operations. Unsupported operations fail explicitly.
-The compatibility JSPF/XML result serializers encode selection references only;
-media decoding and metadata extraction are outside this library.
-
-Saved-document results also use Android content references and preserve the actual
-read/write/persist flags. Infinifolder's save adapter verifies the framework caller
-and its source access before reading. On Android 8–14, publish generated content
-from a provider owned by the caller or pass a document with an explicit URI grant;
-provider-wide access alone is insufficient for a cross-application permission
-check. Newer Android versions additionally expose a full content permission check.
-Capability metadata distinguishes an already persisted grant (`persisted`) from
-seek support, which is probed on the actual open descriptor.
+Applications run `scripts/check-client-storage.py <app-root>` after fetching
+the pinned dependency. Shared viewer builds run it on their own source too.
+It rejects SAF picker/grant/document-client bypasses while allowing app-owned
+DocumentsProvider servers to publish standard Android contracts. Unit policy
+coverage ensures an installed-but-failed Folder never selects SAF.

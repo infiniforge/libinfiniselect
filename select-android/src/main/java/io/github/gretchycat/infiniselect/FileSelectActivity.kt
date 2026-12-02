@@ -38,16 +38,38 @@ class FileSelectActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         if (intent.action == ACTION_SAVE) {
             saveRequest = intent.toSaveRequest() ?: run { finish(); return }
-            startPreferredSaveSource()
+            if (intent.getBooleanExtra(StorageAccess.EXTRA_PROMPT_FILE_NAME, false)) promptSaveName()
+            else startPreferredSaveSource()
         } else {
             request = intent.toRequest() ?: run { finish(); return }
             startPreferredSource()
         }
     }
 
+    private fun promptSaveName() {
+        val request = saveRequest ?: run { finish(); return }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        val input = android.widget.EditText(this).apply { setSingleLine(true); setText(request.fileName); selectAll() }
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Save As").setView(input)
+            .setPositiveButton("Choose location", null).setNegativeButton("Cancel") { _, _ -> finishWithCancel() }
+            .setOnCancelListener { finishWithCancel() }.create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val updated = runCatching { request.copy(fileName = input.text.toString().trim()) }
+                updated.fold({
+                    saveRequest = it
+                    dialog.dismiss()
+                    window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                    startPreferredSaveSource()
+                }, { input.error = it.message ?: "Enter a valid filename" })
+            }
+        }
+        dialog.show()
+    }
+
     private fun startPreferredSaveSource() {
         val request = saveRequest ?: run { finish(); return }
-        if (isInfiniFolderInstalled()) {
+        if (SelectionSourcePolicy.choose(isInfiniFolderInstalled()) == SelectionSourcePolicy.Route.FOLDER) {
             val source = Intent(FileSelectionContract.ACTION_SAVE)
                 .setPackage(INFINIFOLDER_PACKAGE)
                 .putExtra(FileSelectionContract.EXTRA_CLIENT_ID, request.clientId)
@@ -65,12 +87,16 @@ class FileSelectActivity : Activity() {
             try {
                 startActivityForResult(source, REQUEST_INFINIFOLDER_SAVE)
                 return
-            } catch (_: Exception) { }
+            } catch (error: Exception) {
+                finishSaveFailure("InfiniFolder could not open Save: ${error.message ?: "unavailable"}")
+                return
+            }
         }
         launchSafSavePicker()
     }
 
     private fun launchSafSavePicker() {
+        if (isInfiniFolderInstalled()) { finishSaveFailure("InfiniFolder could not complete the save request. Retry in Folder."); return }
         val request = saveRequest ?: run { finish(); return }
         val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -85,18 +111,27 @@ class FileSelectActivity : Activity() {
     }
 
     private fun startPreferredSource() {
-        if (intent.getBooleanExtra("io.github.gretchycat.infiniselect.WRITABLE", false)) {
-            if (request.newFileType == null) launchSafPicker() else showSourceChooser()
+        if (SelectionSourcePolicy.choose(isInfiniFolderInstalled()) == SelectionSourcePolicy.Route.FOLDER) {
+            if (!launchInfiniFolderPicker()) showSourceChooser()
             return
         }
-        if (isInfiniFolderInstalled() && launchInfiniFolderPicker()) return
-        showSourceChooser()
+        if (intent.getBooleanExtra(StorageAccess.EXTRA_REQUIRE_FOLDER, false)) {
+            setResult(RESULT_CANCELED, Intent().putExtra(FileSelectionContract.EXTRA_FAILURE_MESSAGE, "InfiniFolder is required for this feature"))
+            finish()
+            return
+        }
+        if (intent.getBooleanExtra(StorageAccess.EXTRA_DIRECTORY_ONLY, false)) {
+            val picker = StorageAccess.safDirectoryIntent(safInitialDirectory(request.initialDirectory), request.writable)
+            runCatching { startActivityForResult(picker, REQUEST_DIRECTORY_ONLY) }
+                .onFailure { finishWithCancel() }
+        } else showSourceChooser()
     }
 
     private fun launchInfiniFolderPicker(): Boolean {
         val selection = Intent(FileSelectionContract.ACTION_SELECT)
             .setPackage(INFINIFOLDER_PACKAGE)
             .putExtras(request.toBundle())
+            .putExtra(StorageAccess.EXTRA_DIRECTORY_ONLY, intent.getBooleanExtra(StorageAccess.EXTRA_DIRECTORY_ONLY, false))
             // InfiniFolder completes selection through a ResultReceiver, so
             // Activity.getCallingPackage() is not reliable in its adapter.
             .putExtra(FileSelectionContract.EXTRA_REQUESTING_PACKAGE, packageName)
@@ -123,6 +158,18 @@ class FileSelectActivity : Activity() {
         ?.takeUnless { it.authority == "com.infinifolder.documents" && !isInfiniFolderInstalled() }
 
     private fun showSourceChooser() {
+        if (SelectionSourcePolicy.choose(isInfiniFolderInstalled(),
+            intent.getBooleanExtra(StorageAccess.EXTRA_REQUIRE_FOLDER, false), true) == SelectionSourcePolicy.Route.UNAVAILABLE) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("InfiniFolder unavailable")
+                .setMessage(sourceMessage ?: "InfiniFolder could not open the requested location. Retry or cancel.")
+                .setPositiveButton("Retry") { _, _ -> startPreferredSource() }
+                .setNegativeButton("Cancel") { _, _ -> finishWithCancel() }
+                .setOnCancelListener { finishWithCancel() }.show()
+            return
+        }
+
         inSourceChooser = true
         window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         val pad = (20 * resources.displayMetrics.density).toInt()
@@ -231,6 +278,7 @@ class FileSelectActivity : Activity() {
     }
 
     private fun launchSafPicker() {
+        if (isInfiniFolderInstalled()) { showSourceChooser(); return }
         val types = request.mimeTypes.toTypedArray()
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -249,6 +297,7 @@ class FileSelectActivity : Activity() {
     }
 
     private fun launchNewFileDirectoryPicker() {
+        if (isInfiniFolderInstalled()) { if (!launchInfiniFolderPicker()) showSourceChooser(); return }
         if (request.newFileType == null) return
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
@@ -260,6 +309,7 @@ class FileSelectActivity : Activity() {
     }
 
     private fun launchDefaultFolderPicker() {
+        if (isInfiniFolderInstalled()) { showSourceChooser(); return }
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -273,6 +323,12 @@ class FileSelectActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            REQUEST_DIRECTORY_ONLY -> if (resultCode == RESULT_OK && data?.data != null) {
+                retainGrant(data)
+                setResult(RESULT_OK, data)
+                finish()
+            } else finishWithCancel()
+
             REQUEST_INFINIFOLDER -> {
                 waitingForInfiniFolder = false
                 data?.getStringExtra(FileSelectionContract.EXTRA_RESULT_DIRECTORY)?.let { value ->
@@ -285,15 +341,21 @@ class FileSelectActivity : Activity() {
                         sourceMessage = data.getStringExtra(FileSelectionContract.EXTRA_FAILURE_MESSAGE)
                         showSourceChooser()
                     } else if (request.writable &&
-                        !data.getBooleanExtra(FileSelectionContract.EXTRA_RESULT_IS_NEW_FILE, false)) {
-                        sourceMessage = "Choose Android files to open an editable document, or use InfiniFolder to create a new one."
+                        !data.getBooleanExtra(FileSelectionContract.EXTRA_RESULT_IS_NEW_FILE, false) &&
+                        data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0) {
+                        sourceMessage = "Update InfiniFolder to select a writable document."
                         showSourceChooser()
                     } else {
                         // InfiniFolder returns relay URIs in ClipData. Retain
                         // those grants before forwarding the normalized
                         // playlist result to the calling viewer.
                         retainGrant(data)
-                        returnToCaller(resultCode, data)
+                        if (intent.getBooleanExtra(StorageAccess.EXTRA_DIRECTORY_ONLY, false) || request.writable) {
+                            // These are provider-backed documents already granted by Folder,
+                            // without generated playlist/metadata URIs to normalize or regrant.
+                            setResult(resultCode, data)
+                            finish()
+                        } else returnToCaller(resultCode, data)
                     }
                 } else finishWithCancel()
             }
@@ -352,6 +414,7 @@ class FileSelectActivity : Activity() {
                     directory?.let { rememberDefaultDirectory(saveRequest?.clientId, it) }
                 }
                 if (resultCode == RESULT_OK && data?.getBooleanExtra(FileSelectionContract.EXTRA_SAVE_SUCCESS, false) == true) {
+                    retainGrant(data)
                     setResult(RESULT_OK, data)
                     finish()
                 } else if (data?.getBooleanExtra(FileSelectionContract.EXTRA_FALLBACK_TO_SOURCES, false) == true) {
@@ -457,7 +520,7 @@ class FileSelectActivity : Activity() {
                 ?.let(uris::add)
         }
         uris.filterNot { it.authority?.endsWith(".selection", ignoreCase = true) == true }
-            .forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, flags) } }
+            .forEach { uri -> runCatching { StorageAccess.retain(this, uri, flags) } }
     }
 
     private fun returnToCaller(result: Int, data: Intent) {
@@ -731,5 +794,6 @@ class FileSelectActivity : Activity() {
         private const val REQUEST_INFINIFOLDER_SAVE = 4105
         private const val REQUEST_SAF_SAVE = 4106
         private const val REQUEST_NEW_FILE_DIRECTORY = 4107
+        private const val REQUEST_DIRECTORY_ONLY = 4108
     }
 }

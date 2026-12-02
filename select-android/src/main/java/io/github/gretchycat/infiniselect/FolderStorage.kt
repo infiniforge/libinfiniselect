@@ -82,6 +82,7 @@ object FolderStorage {
  * Per-client link collections; uses Folder IPC, with app-private storage only when Folder is
  * absent.
  */
+@androidx.annotation.RequiresApi(26)
 class ShortcutCollections(private val context: Context, private val clientId: String) {
     init {
         CollectionScope.namespace(clientId, context.packageName)

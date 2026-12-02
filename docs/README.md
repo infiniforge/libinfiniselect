@@ -17,3 +17,12 @@ Reusable Android file open/save selection and resource-resolution client APIs.
 - [Planned playlist ownership migration](TODO.md).
 
 - [Relayed JSON directory listings and shortcut collections](relay-storage.md).
+
+## Storage ownership and build enforcement
+
+See [the storage gateway](../README.md#storage-gateway-in-026) for the basic
+selector, optional guarded storage module, API floors, directory/write grants,
+and the app-facing SAF boundary check. Build the optional adapter with
+`./gradlew :select-storage:assembleDebug` after fetching the pinned dependency
+closure. Applications and codecs keep their private data and processing; only
+the selector owns user-facing fallback selection.

@@ -39,6 +39,7 @@ data class FileShortcut(
             .toString(2)
 
     /** Create one link per authoritative identity, including links created by InfiniFolder. */
+    @androidx.annotation.RequiresApi(26)
     fun writeTo(directory: java.io.File): java.io.File {
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create link directory" }
         directory

@@ -1,4 +1,13 @@
 {
   "directory": "dependencies",
-  "repositories": {}
+  "repositories": {
+    "libinfinicore": {
+      "url": "https://github.com/infiniforge/libinfinicore.git",
+      "commit": "0f98a0e9c94e9de0133e4e1ab53a1274b0fd33d8"
+    },
+    "libinfinistream": {
+      "url": "https://github.com/infiniforge/libinfinistream.git",
+      "commit": "0dcb1b17b0450d900d0581f2fd2c13bf0dd32e4d"
+    }
+  }
 }
