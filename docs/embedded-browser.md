@@ -117,3 +117,20 @@ rotation/resizing, detach/recreate, provider/host process death and pre-11/absen
 Folder fallback on hardware.
 
 Android API reference: [SurfaceControlViewHost](https://developer.android.com/reference/android/view/SurfaceControlViewHost).
+
+## Visible remote-process lifetime (0.2.7)
+
+With Folder 0.1.15+, the hosted View binds Folder's exported
+`com.infinifolder.EmbeddedBrowserService` while its window is visible, using
+`BIND_AUTO_CREATE | BIND_IMPORTANT | BIND_ADJUST_WITH_ACTIVITY`. Android therefore
+knows the remote renderer is serving visible UI. This service returns only a
+lifetime Binder: it exposes no files, credentials, commands or session access;
+all existing provider UID/session checks remain in force. Invisible/detached
+views unbind. Provider connections stay unstable so a Folder crash does not
+force the client process to die. Binder death triggers bounded reconnect when
+visible, and foreground refresh still restores the saved browser session.
+
+Old Folder builds without the service retain provider-only compatibility, with
+no claimed freezer protection. The Pixel Android 17 report showed frozen/dead
+Binder replies from the remote accessibility hierarchy; device verification of
+this lifetime/recovery change remains required.
