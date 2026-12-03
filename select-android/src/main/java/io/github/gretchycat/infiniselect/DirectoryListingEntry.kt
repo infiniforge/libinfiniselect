@@ -14,6 +14,8 @@ data class DirectoryListingEntry(
     val modified: Long,
     val symbolicLink: Boolean = false,
     val readError: String? = null,
+    /** Original file identity when [uri] is its browsable container location. */
+    val fileUri: String? = null,
 ) {
     fun toJson(): JSONObject =
         JSONObject().apply {
@@ -26,6 +28,7 @@ data class DirectoryListingEntry(
             put("modified", modified)
             put("symbolicLink", symbolicLink)
             readError?.let { put("readError", it) }
+            fileUri?.let { put("fileUri", it) }
         }
 
     companion object {
@@ -41,6 +44,8 @@ data class DirectoryListingEntry(
                 require(hasAbsoluteResourceScheme(uri)) {
                     "Directory entry needs an authoritative URI"
                 }
+                val fileUri = if (row.isNull("fileUri")) null else row.optString("fileUri").takeIf(String::isNotBlank)
+                require(fileUri == null || hasAbsoluteResourceScheme(fileUri)) { "Container file needs an authoritative URI" }
                 val name = row.getString("name")
                 DirectoryListingEntry(
                     uri,
@@ -52,6 +57,7 @@ data class DirectoryListingEntry(
                     row.optLong("modified", 0),
                     row.optBoolean("symbolicLink", false),
                     if (row.isNull("readError")) null else row.optString("readError").takeIf(String::isNotBlank),
+                    fileUri,
                 )
             }
         }

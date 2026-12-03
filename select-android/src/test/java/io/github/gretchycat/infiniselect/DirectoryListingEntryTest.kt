@@ -6,6 +6,15 @@ import org.junit.Test
 
 class DirectoryListingEntryTest {
     @Test
+    fun containerKeepsItsFileAddressSeparateFromItsBrowsingAddress() {
+        val row = DirectoryListingEntry("archive://opaque", "disc.cue", "disc.cue", "vnd.android.document/directory", true, 200, 0, fileUri="sftp://host/disc.cue")
+        assertEquals(row, DirectoryListingEntry.decodePage(JSONArray().put(row.toJson()).toString()).single())
+        assertThrows(IllegalArgumentException::class.java) {
+            DirectoryListingEntry.decodePage(JSONArray().put(row.copy(fileUri="../disc.cue").toJson()).toString())
+        }
+    }
+
+    @Test
     fun listingCarriesLinkAndReadFailuresAndAcceptsOlderRecords() {
         val row = DirectoryListingEntry("archive://opaque", "track.bin", "track.bin", "application/octet-stream", false, 1, 0, true, "Unreadable track")
         assertEquals(row, DirectoryListingEntry.decodePage(JSONArray().put(row.toJson()).toString()).single())

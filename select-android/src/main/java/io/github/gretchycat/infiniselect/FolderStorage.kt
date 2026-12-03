@@ -37,6 +37,7 @@ object FolderStorage {
         val modified: Long,
         val symbolicLink: Boolean = false,
         val readError: String? = null,
+        val fileUri: Uri? = null,
     )
 
     data class Listing(val entries: List<Entry>, val loading: Boolean, val notice: String?)
@@ -69,6 +70,7 @@ object FolderStorage {
                         row.modified,
                         row.symbolicLink,
                         row.readError,
+                        row.fileUri?.let(Uri::parse),
                     )
             }
             loading = loading || reply.getBoolean("loading")

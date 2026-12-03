@@ -65,3 +65,11 @@ select an actual ROM/CD entry offered by that provider or extracted media.
 InfiniSelect does not bundle a duplicate archive fallback. Old Folder builds may
 reject listing an ordinary archive file URI; update Folder rather than unpacking
 inside an application.
+
+Browsable container rows also include optional `fileUri`, the original file's
+authoritative address, while `uri` stays its browsing address and `directory`
+remains true. This matters for CUE/playlists and disc/filesystem images: a media
+consumer can open `fileUri` as a file rather than entering it as a virtual
+directory. Both addresses are opaque and require normal source resolution.
+A real directory has no `fileUri`. Older clients can ignore it; older records
+retain their original behavior.
