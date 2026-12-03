@@ -2,9 +2,6 @@ package io.github.gretchycat.infiniselect
 
 import android.content.ContentProviderClient
 import android.content.Context
-import android.content.ComponentName
-import android.content.Intent
-import android.content.ServiceConnection
 import android.net.Uri
 import android.os.*
 import android.view.SurfaceControlViewHost
@@ -60,50 +57,6 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
 
     private val main = Handler(Looper.getMainLooper())
     private val lifetime = Binder()
-    // A visible remote surface needs an Android process-importance binding, not only a Binder token.
-    private var processBound = false
-    private val processConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, service: IBinder) {}
-        override fun onServiceDisconnected(name: ComponentName) {
-            if (isShown) recover("Folder browser disconnected")
-        }
-        override fun onBindingDied(name: ComponentName) {
-            releaseProcess()
-            if (isShown) {
-                holdProcess()
-                recover("Folder browser binding died")
-            }
-        }
-        override fun onNullBinding(name: ComponentName) { releaseProcess() }
-    }
-
-    private fun holdProcess() {
-        if (processBound || !isAttachedToWindow || windowVisibility != VISIBLE) return
-        // Optional for older Folder builds. This service exposes no storage or browser operations.
-        processBound = runCatching {
-            context.bindService(
-                Intent().setComponent(ComponentName("com.infinifolder", "com.infinifolder.EmbeddedBrowserService")),
-                processConnection,
-                Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT or Context.BIND_ADJUST_WITH_ACTIVITY,
-            )
-        }.getOrDefault(false)
-    }
-
-    private fun releaseProcess() {
-        if (!processBound) return
-        processBound = false
-        runCatching { context.unbindService(processConnection) }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        holdProcess()
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) holdProcess() else releaseProcess()
-    }
     @Volatile private var generation = 0
     @Volatile private var openVersion = 0
     private var sessionOpenVersion = -1
@@ -116,7 +69,7 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
     private var current: Uri? = null
     private var canGoBack = false
     private var ready = false
-    // Worker-owned provider connection; the visible service binding carries process importance.
+    // Worker-owned connection; held for the full embedded lifetime to keep Folder alive.
     private var remote: ContentProviderClient? = null
     private var session: String? = null
     private var server: IBinder? = null
@@ -354,7 +307,6 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
                                 disconnect()
                                 surface?.visibility = GONE
                                 fallback.visibility = VISIBLE
-                                if (isShown) recover("Folder browser disconnected")
                             }
                         }
                     }
@@ -464,7 +416,6 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
     }
 
     override fun onDetachedFromWindow() {
-        releaseProcess()
         disconnect()
         super.onDetachedFromWindow()
     }
