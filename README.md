@@ -308,3 +308,10 @@ The library never constructs an external provider's document ID from a filesyste
 path. Android instrumentation coverage includes opaque tree identities and nested
 directory preservation; compile these tests separately from executing them on a
 handset.
+
+## Container traversal
+
+Use the existing `FolderStorage.list` API for directories and archives, then
+`InfiniSelect.requireSource` and `StorageAccess` for entries. Consumer apps must
+not unpack archives themselves. See [relayed storage](docs/relay-storage.md) for
+opaque identities, loading/safety metadata and Folder 0.1.15 compatibility.

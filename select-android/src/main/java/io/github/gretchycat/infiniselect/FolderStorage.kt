@@ -35,6 +35,8 @@ object FolderStorage {
         val directory: Boolean,
         val size: Long?,
         val modified: Long,
+        val symbolicLink: Boolean = false,
+        val readError: String? = null,
     )
 
     data class Listing(val entries: List<Entry>, val loading: Boolean, val notice: String?)
@@ -65,6 +67,8 @@ object FolderStorage {
                         row.directory,
                         row.size,
                         row.modified,
+                        row.symbolicLink,
+                        row.readError,
                     )
             }
             loading = loading || reply.getBoolean("loading")

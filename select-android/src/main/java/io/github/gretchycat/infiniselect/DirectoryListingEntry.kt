@@ -12,6 +12,8 @@ data class DirectoryListingEntry(
     val directory: Boolean,
     val size: Long?,
     val modified: Long,
+    val symbolicLink: Boolean = false,
+    val readError: String? = null,
 ) {
     fun toJson(): JSONObject =
         JSONObject().apply {
@@ -22,6 +24,8 @@ data class DirectoryListingEntry(
             put("directory", directory)
             put("size", size ?: -1L)
             put("modified", modified)
+            put("symbolicLink", symbolicLink)
+            readError?.let { put("readError", it) }
         }
 
     companion object {
@@ -46,6 +50,8 @@ data class DirectoryListingEntry(
                     row.getBoolean("directory"),
                     row.optLong("size", -1).takeIf { it >= 0 },
                     row.optLong("modified", 0),
+                    row.optBoolean("symbolicLink", false),
+                    if (row.isNull("readError")) null else row.optString("readError").takeIf(String::isNotBlank),
                 )
             }
         }

@@ -19,10 +19,10 @@ collections.put("recents", "nes", FileShortcut(sourceIdentity, "game.nes", syste
 `ContentResolver.call` method `io.github.gretchycat.infiniselect.LIST_DIRECTORY` accepts `directory` (authoritative URI string, absent for Virtual root) and `offset` (nonnegative integer). Response Bundle fields are `version=1`, `entries` (JSON array), `next` (next offset, or -1), `loading` and optional `notice`. Each record has:
 
 ```json
-{"uri":"file:///storage/emulated/0/Games/game.gen","name":"game.gen","label":"game.gen","mime":"application/octet-stream","directory":false,"size":524288,"modified":123456789}
+{"uri":"file:///storage/emulated/0/Games/game.gen","name":"game.gen","label":"game.gen","mime":"application/octet-stream","directory":false,"size":524288,"modified":123456789,"symbolicLink":false}
 ```
 
-`size=-1` means unknown. `modified` is milliseconds since epoch, or 0. Directory records use the directory MIME type. Browsable archives are exposed as directories. Pages have at most 256 records and fit within a 384 KiB UTF-8 envelope; malformed, oversized or non-advancing pages fail explicitly. Stable URI ordering supports paging; listings are not immutable snapshots across external file changes. Access relays are requested lazily for the selected file, avoiding a read grant for every listed entry.
+`size=-1` means unknown. `modified` is milliseconds since epoch, or 0. Directory records use the directory MIME type. Browsable archives are exposed as directories. The listing call also accepts a selected archive file itself: Folder 0.1.15+ enters that container using its existing storage provider. Clients pass the selected authoritative URI unchanged and list returned directory URIs recursively; they never construct archive URIs, parse catalogs, decompress entries, or open outer archive bytes themselves. Pages have at most 256 records and fit within a 384 KiB UTF-8 envelope; malformed, oversized or non-advancing pages fail explicitly. Stable URI ordering supports paging; listings are not immutable snapshots across external file changes. Access relays are requested lazily for the selected file, avoiding a read grant for every listed entry.
 
 ## Collection request
 
@@ -41,3 +41,27 @@ playlist migration. Embedded browsing does not consume this API or render its
 records: it hosts Folder's complete browser through the [embedding gateway](embedded-browser.md).
 The experimental 0.1.3 appearance/artwork calls and copied presentation API were
 removed in 0.2.0; Folder owns and renders its appearance and artwork directly.
+
+## Container reads through the existing gateway (0.2.7)
+
+`FolderStorage.list(context, selected.authoritativeUri)` browses a selected archive
+with Folder 0.1.15+. Returned entry URIs are opaque. Open a leaf with
+`InfiniSelect.requireSource(context, entry.uri.toString(), entry.name, entry.mime, entry.size)`
+then `StorageAccess.openDescriptor`/`openRead`; close each handle when finished.
+Do not open/decompress the outer archive in a consumer. Folder's existing Vault
+backend owns cataloging, decompression, caches and positional capability. Clients
+may implement their own media-selection policy over these records, never a second
+browser UI. `loading` listings are incomplete and must be refreshed before making
+a deterministic first-entry choice.
+
+Optional `symbolicLink` (default false) and `readError` (default null) preserve
+provider safety metadata. Older records remain readable; older clients ignore
+new fields. Clients that reject links/unreadable media should check these fields.
+No wire-version change or second archive engine is introduced.
+
+The advanced container listing backend is Folder-owned. Without Folder, ordinary
+local/granted-provider reads and library-owned SAF selection remain available;
+select an actual ROM/CD entry offered by that provider or extracted media.
+InfiniSelect does not bundle a duplicate archive fallback. Old Folder builds may
+reject listing an ordinary archive file URI; update Folder rather than unpacking
+inside an application.

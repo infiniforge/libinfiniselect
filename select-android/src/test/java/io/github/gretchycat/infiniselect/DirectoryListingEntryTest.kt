@@ -6,6 +6,14 @@ import org.junit.Test
 
 class DirectoryListingEntryTest {
     @Test
+    fun listingCarriesLinkAndReadFailuresAndAcceptsOlderRecords() {
+        val row = DirectoryListingEntry("archive://opaque", "track.bin", "track.bin", "application/octet-stream", false, 1, 0, true, "Unreadable track")
+        assertEquals(row, DirectoryListingEntry.decodePage(JSONArray().put(row.toJson()).toString()).single())
+        val old = row.toJson().apply { remove("symbolicLink"); remove("readError") }
+        assertEquals(row.copy(symbolicLink=false, readError=null), DirectoryListingEntry.decodePage(JSONArray().put(old).toString()).single())
+    }
+
+    @Test
     fun jsonKeepsDirectoryAndFileMetadataWithoutImplyingReadGrant() {
         val rows =
             listOf(
