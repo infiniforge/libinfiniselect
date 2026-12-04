@@ -1,5 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <provider android:name="io.github.gretchycat.infiniselect.DirectoryResultTestProvider"
+            android:authorities="${applicationId}.directory-test" android:exported="true"
+            android:grantUriPermissions="true">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
         <activity android:name="io.github.gretchycat.infiniselect.BrowserHostTestActivity"
             android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>

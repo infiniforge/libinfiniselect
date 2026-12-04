@@ -46,8 +46,49 @@ object StorageAccess {
         val readGranted = context.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
             Intent.FLAG_GRANT_READ_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         return Capabilities(if (readGranted) Support.SUPPORTED else Support.UNKNOWN,
-            if (flags == null) Support.UNKNOWN else if (flags and DocumentsContract.Document.FLAG_SUPPORTS_WRITE != 0)
+            if (flags == null) Support.UNKNOWN else if (flags and (if (directory)
+                DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE else DocumentsContract.Document.FLAG_SUPPORTS_WRITE) != 0)
                 Support.SUPPORTED else Support.UNSUPPORTED, directory, persisted = persisted)
+    }
+
+    /** A stable provider-backed directory and whether this UID can retain its access. */
+    data class DirectorySelection(val contentUri: Uri, val retained: Boolean)
+
+    /** Validate actual access, provider capabilities and retention inside the storage gateway.
+     * Same-UID providers need no URI grant. Intent flags alone never authorize writes.
+     * A retained URI is a provider document reference, not a temporary selection relay.
+     */
+    @JvmStatic @JvmOverloads
+    fun readDirectoryResult(context: Context, result: Intent, writable: Boolean = false): DirectorySelection {
+        val uri = result.data ?: throw IllegalArgumentException("No directory was selected")
+        require(uri.scheme == "content" && !InfiniSelect.isTemporaryAccessUri(uri)) {
+            "Choose a provider-backed directory"
+        }
+        val document = DocumentAccess.directoryDocument(uri)
+        val owner = context.packageManager.resolveContentProvider(uri.authority.orEmpty(), 0)
+            ?.applicationInfo?.uid == android.os.Process.myUid()
+        val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            (if (writable) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+        check(owner || context.checkUriPermission(document, android.os.Process.myPid(), android.os.Process.myUid(), access) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            "The selected directory did not grant ${if (writable) "read/write" else "read"} access"
+        }
+        val metadata = capabilities(context, document)
+        require(metadata.directory) { "Choose a directory" }
+        check(!writable || metadata.writable == Support.SUPPORTED) { "The selected directory does not allow creating files" }
+        persist(context, result)
+        // A tree grant is held on its root even when data identifies a nested document.
+        if (DocumentsContract.isTreeUri(uri)) {
+            persist(context, DocumentAccess.directoryTree(uri), result.flags)
+        }
+        val retained = owner || context.contentResolver.persistedUriPermissions.any { permission ->
+            permission.isReadPermission && (!writable || permission.isWritePermission) &&
+                (permission.uri == uri || permission.uri == document ||
+                    (DocumentsContract.isTreeUri(uri) && DocumentsContract.isTreeUri(permission.uri) &&
+                        permission.uri.authority == uri.authority &&
+                        DocumentsContract.getTreeDocumentId(permission.uri) == DocumentsContract.getTreeDocumentId(uri)))
+        }
+        return DirectorySelection(document, retained)
     }
 
     const val DIRECTORY_MIME_TYPE = "vnd.android.document/directory"

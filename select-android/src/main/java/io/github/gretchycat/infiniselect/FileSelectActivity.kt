@@ -41,7 +41,7 @@ class FileSelectActivity : Activity() {
             if (intent.getBooleanExtra(StorageAccess.EXTRA_PROMPT_FILE_NAME, false)) promptSaveName()
             else startPreferredSaveSource()
         } else {
-            request = intent.toRequest() ?: run { finish(); return }
+            request = intent.readOpenRequest(this) ?: run { finish(); return }
             startPreferredSource()
         }
     }
@@ -342,7 +342,7 @@ class FileSelectActivity : Activity() {
                         showSourceChooser()
                     } else if (request.writable &&
                         !data.getBooleanExtra(FileSelectionContract.EXTRA_RESULT_IS_NEW_FILE, false) &&
-                        data.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0) {
+                        !hasWriteAccess(data)) {
                         sourceMessage = "Update InfiniFolder to select a writable document."
                         showSourceChooser()
                     } else {
@@ -509,6 +509,13 @@ class FileSelectActivity : Activity() {
         setResult(RESULT_CANCELED, Intent().putExtra(FileSelectionContract.EXTRA_SAVE_ERROR, message))
         finish()
     }
+
+    private fun hasWriteAccess(data: Intent): Boolean = runCatching {
+        val uri = data.data ?: return@runCatching false
+        packageManager.resolveContentProvider(uri.authority.orEmpty(), 0)?.applicationInfo?.uid == android.os.Process.myUid() ||
+            checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
 
     private fun retainGrant(data: Intent) {
         // Only SAF results can grant persistable access. InfiniFolder relays are
@@ -734,37 +741,6 @@ class FileSelectActivity : Activity() {
         if (!inSourceChooser) return
         val view = findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) as? ViewGroup ?: return
         view.addView(TextView(this).apply { text = message; setPadding(8, 12, 8, 12) })
-    }
-
-    private fun Intent.toRequest(): OpenRequest? {
-        val clientId = getStringExtra(FileSelectionContract.EXTRA_CLIENT_ID) ?: return null
-        return try { OpenRequest(
-            clientId = clientId,
-            displayName = getStringExtra(FileSelectionContract.EXTRA_DISPLAY_NAME) ?: applicationInfo.loadLabel(packageManager).toString(),
-            mimeTypes = getStringArrayListExtra(FileSelectionContract.EXTRA_MIME_TYPES)?.takeIf { it.isNotEmpty() } ?: arrayListOf("*/*"),
-            allowMultiple = getBooleanExtra(FileSelectionContract.EXTRA_ALLOW_MULTIPLE, false),
-            initialDirectory = getParcelableExtraCompat(FileSelectionContract.EXTRA_INITIAL_DIRECTORY),
-            supportedExtensions = getStringArrayListExtra(FileSelectionContract.EXTRA_SUPPORTED_EXTENSIONS).orEmpty(),
-            preferredViewMode = FileViewMode.fromWire(getStringExtra(FileSelectionContract.EXTRA_PREFERRED_VIEW_MODE)),
-            fileActions = SelectionAction.fromWire(getStringArrayListExtra(FileSelectionContract.EXTRA_FILE_ACTION_IDS).orEmpty(),
-                getStringArrayListExtra(FileSelectionContract.EXTRA_FILE_ACTION_LABELS).orEmpty()),
-            newFileType = getStringExtra(FileSelectionContract.EXTRA_NEW_FILE_MIME_TYPE)?.let {
-                NewFileType(it, getStringExtra(FileSelectionContract.EXTRA_NEW_FILE_EXTENSION))
-            },
-            hideUnsupported = getBooleanExtra(FileSelectionContract.EXTRA_HIDE_UNSUPPORTED, false),
-            initialScrollY = getIntExtra(FileSelectionContract.EXTRA_INITIAL_SCROLL_Y, 0).coerceAtLeast(0),
-            multipleSelectionDelivery = runCatching {
-                MultipleSelectionDelivery.valueOf(getStringExtra(FileSelectionContract.EXTRA_MULTIPLE_DELIVERY)
-                    ?: MultipleSelectionDelivery.ITEM_URIS.name)
-            }.getOrDefault(MultipleSelectionDelivery.ITEM_URIS),
-            metadataFormat = runCatching {
-                SelectionMetadataFormat.valueOf(getStringExtra(FileSelectionContract.EXTRA_METADATA_FORMAT)
-                    ?: SelectionMetadataFormat.NONE.name)
-            }.getOrDefault(SelectionMetadataFormat.NONE),
-            allowRecursiveAudioDirectories = getBooleanExtra(
-                FileSelectionContract.EXTRA_ALLOW_RECURSIVE_AUDIO_DIRECTORIES, false),
-            progressReceiver = getParcelableResultReceiver(FileSelectionContract.EXTRA_PROGRESS_RECEIVER),
-        ) } catch (_: Exception) { null }
     }
 
     private fun Intent.toSaveRequest(): SaveRequest? {

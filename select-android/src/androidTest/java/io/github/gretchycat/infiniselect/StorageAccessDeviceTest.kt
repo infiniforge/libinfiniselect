@@ -31,6 +31,56 @@ class StorageAccessDeviceTest {
         assertTrue(intent.getBooleanExtra(StorageAccess.EXTRA_WRITABLE, false))
         assertNotEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, intent.action)
     }
+    @Test fun testWritableRequestSurvivesGatewayDecodingAndFolderForwarding() {
+        val requested = StorageAccess.directoryIntent(context, writable = true)
+        val decoded = requireNotNull(requested.readOpenRequest(context))
+        assertTrue(decoded.writable)
+        val forwarded = Intent(FileSelectionContract.ACTION_SELECT).putExtras(decoded.toBundle())
+        assertTrue(forwarded.getBooleanExtra(StorageAccess.EXTRA_WRITABLE, false))
+        assertTrue(requireNotNull(forwarded.readOpenRequest(context)).writable)
+        val readOnly = StorageAccess.directoryIntent(context, writable = false)
+        assertFalse(requireNotNull(readOnly.readOpenRequest(context)).writable)
+        val editable = StorageAccess.openIntent(context, "editor", "Editor", "text/csv", writable = true)
+        assertTrue(requireNotNull(editable.readOpenRequest(context)).writable)
+    }
+
+    @Test fun testDirectoryResultRejectsTemporaryReadRelayEvenWithClaimedWriteFlags() {
+        val uri = InfiniSelect.createDocument(context, "not-a-directory", "application/octet-stream", byteArrayOf(1))
+        val forged = Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        assertThrows(IllegalArgumentException::class.java) {
+            StorageAccess.readDirectoryResult(context, forged, writable = true)
+        }
+    }
+
+    @Test fun testDirectoryResultUsesHeldCreateGrantAndWritesThroughTheGateway() {
+        val testContext = InstrumentationRegistry.getInstrumentation().context
+        val provider = android.net.Uri.parse("content://${testContext.packageName}.directory-test")
+        val tree = android.provider.DocumentsContract.buildTreeDocumentUri(provider.authority, "root")
+        context.contentResolver.call(provider, "test-grant", context.packageName, null)
+        try {
+            // Access already belongs to this UID, even if a forwarding intent has no flags.
+            val result = StorageAccess.readDirectoryResult(context, Intent().setData(tree), writable = true)
+            assertFalse(result.retained)
+            assertEquals(StorageAccess.Support.SUPPORTED, StorageAccess.capabilities(context, result.contentUri).writable)
+            val child = requireNotNull(DocumentAccess.createDocument(context, result.contentUri, "text/plain", "report.txt"))
+            StorageAccess.openWrite(context, child).use { it.write("report".toByteArray()) }
+            StorageAccess.openRead(context, child).use { assertEquals("report", String(it.readBytes())) }
+            val retained = StorageAccess.readDirectoryResult(context, Intent().setData(tree).addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), writable = true)
+            assertTrue(retained.retained)
+            StorageAccess.release(context, tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } finally {
+            context.contentResolver.call(provider, "test-revoke", context.packageName, null)
+        }
+        // Claimed flags must never substitute for actual permission after revocation.
+        assertThrows(IllegalStateException::class.java) {
+            StorageAccess.readDirectoryResult(context, Intent().setData(tree).addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION), writable = true)
+        }
+    }
+
     @Test fun testDirectoryTreeKeepsItsOpaqueRootAndDocumentIdentity() {
         val document = android.provider.DocumentsContract.buildDocumentUri("test.documents", "opaque/root")
         val tree = DocumentAccess.directoryTree(document)

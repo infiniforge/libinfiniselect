@@ -28,3 +28,5 @@ closure. Applications and codecs keep their private data and processing; only
 the selector owns user-facing fallback selection.
 
 Container listing/reads and 0.2.7 safety fields use the existing [relay storage contract](relay-storage.md).
+
+Writable destination results use [the directory-result API](../README.md#writable-requests-and-directory-results).

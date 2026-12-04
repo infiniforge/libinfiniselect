@@ -315,3 +315,28 @@ Use the existing `FolderStorage.list` API for directories and archives, then
 `InfiniSelect.requireSource` and `StorageAccess` for entries. Consumer apps must
 not unpack archives themselves. See [relayed storage](docs/relay-storage.md) for
 opaque identities, loading/safety metadata and Folder 0.1.15 compatibility.
+
+### Writable requests and directory results
+
+The gateway preserves `OpenRequest.writable` when decoding and forwarding both
+file and directory requests. A writable selection requests a provider-backed
+read/write document; it never substitutes the read-only selection relay.
+
+Use `StorageAccess.readDirectoryResult(context, result, writable = true)` after a
+successful directory result. It verifies actual held access (or provider ownership),
+checks directory creation support, and retains offered persistable access. The
+returned `contentUri` is the stable provider document reference to use with
+`DocumentAccess.createDocument` and `StorageAccess.openWrite`. Store it only when
+`retained` is true; otherwise use it for the current session. Same-UID providers
+need no extra URI grant. Directory capability checks use `FLAG_DIR_SUPPORTS_CREATE`,
+not the file-only write flag. Intent flags by themselves do not authorize access.
+A storage/provider failure remains visible; installed Folder is never bypassed.
+
+Android instrumentation includes a writable-request round trip through the actual
+gateway decoder, a test provider with directory-create flags, export/read-back,
+grant retention/revocation, and rejection of fabricated access flags and read relays. Build with
+`:select-android:assembleDebugAndroidTest`; execution requires a connected device.
+
+Validation (2026-12-03): all 30 selector JVM tests passed; debug AAR and Android
+instrumentation APK assembled. No device was connected, so grant/export
+instrumentation execution and handset acceptance remain pending.
