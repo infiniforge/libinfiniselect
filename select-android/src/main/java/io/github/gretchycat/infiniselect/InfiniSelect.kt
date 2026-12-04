@@ -583,19 +583,28 @@ object InfiniSelect {
         return runCatching { Uri.parse(result) }.getOrNull()
     }
 
+    /** Resolve a literal companion filename. %, #, ? and brackets are filename characters,
+     * not URI escapes, fragments or queries. Backend/SAF mechanics remain in this library.
+     */
+    fun resolveRelativeFile(context: Context?, authoritativeBase: Uri, relativeFile: String): Uri? =
+        resolveRelativeFileText(context, authoritativeBase.toString(), relativeFile)?.let(Uri::parse)
+
+    fun resolveRelativeFileText(context: Context?, authoritativeBase: String, relativeFile: String): String? =
+        resolveRelativeLocationText(context, authoritativeBase, relativeFileReference(relativeFile))
+
     /** String form for clients that preserve their own URI wrapper while the library resolves paths. */
     fun resolveRelativeLocationText(context: Context?, authoritativeBase: String, relativePath: String): String? {
         val reference = relativePath.trim()
         if (reference.isEmpty()) return authoritativeBase
         val parsedReference = runCatching {
-            java.net.URI(reference.replace(" ", "%20"))
+            locationUri(reference)
         }.getOrNull()
         if (!reference.startsWith("//") && parsedReference?.isAbsolute == true) {
             return authoritativeUri(context, reference)?.toString() ?: androidUriString(parsedReference)
         }
 
         val parsedBase = runCatching {
-            java.net.URI(authoritativeBase.replace(" ", "%20"))
+            locationUri(authoritativeBase)
         }.getOrNull() ?: return null
         val baseScheme = parsedBase.scheme.orEmpty()
         val accessUri = if (baseScheme.equals("content", true) || baseScheme.equals("archive", true))
@@ -670,8 +679,7 @@ object InfiniSelect {
             }
         }
 
-        val encodedReference = reference.replace(" ", "%20")
-        return runCatching { androidUriString(parsedBase.resolve(encodedReference).normalize()) }.getOrNull()
+        return runCatching { androidUriString(parsedBase.resolve(locationUri(reference)).normalize()) }.getOrNull()
     }
 
     private fun androidUriString(uri: java.net.URI): String {

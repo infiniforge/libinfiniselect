@@ -26,8 +26,10 @@ and forwards open, resize, back, refresh and configuration commands. Calling
 is still attached but its Folder session has ended; a failed refresh gets one
 reconnect attempt before reporting the error. A retained unstable
 ContentProviderClient keeps the provider connection alive without making
-a Folder crash terminate the client; a server Binder death callback exposes a
-fallback. Host detach/surface destruction closes the session. Folder returns an opaque, validated trail/scroll snapshot that the gateway passes back on reattach; an explicit open discards the prior snapshot. Only Folder interprets this state. `onReady` reports attachment of the new surface. A caller Binder
+a Folder crash terminate the client; a server Binder death callback attempts foreground reconnection. Host visibility
+loss, detach or surface destruction closes the session. Hidden hosts must not
+retain the remote accessibility hierarchy: Android can kill cached clients for
+excessive Binder traffic. Visibility restoration creates a new session. Folder returns an opaque, validated trail/scroll snapshot that the gateway passes back on reattach; an explicit open discards the prior snapshot. Only Folder interprets this state. `onReady` reports attachment of the new surface. A caller Binder
 death recipient cleans up after a host process dies. Session ownership is checked
 against the actual Binder UID, with per-caller/global limits. Selected files get
 normal read-granted relays, retaining their authoritative source separately.

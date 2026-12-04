@@ -146,6 +146,12 @@ class EmbeddedBrowserDeviceTest {
             await("Folder did not restore its own browser state") {
                 host.browser.location() == rootLocation
             }
+            val visibleReady = host.readyCount
+            instrumentation.runOnMainSync { host.browser.visibility = android.view.View.GONE }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync { host.browser.visibility = android.view.View.VISIBLE }
+            await("Hidden browser did not reconnect on visibility restoration") { host.readyCount > visibleReady }
+            await("Visibility restoration lost Folder's navigation state") { host.browser.location() == rootLocation }
             assertNull(host.failure)
         } finally {
             activity?.let { host -> instrumentation.runOnMainSync { host.finish() } }

@@ -69,7 +69,8 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
     private var current: Uri? = null
     private var canGoBack = false
     private var ready = false
-    // Worker-owned connection; held for the full embedded lifetime to keep Folder alive.
+    @Volatile private var hostVisible = false
+    // Worker-owned connection; held only while the host hierarchy is visible.
     private var remote: ContentProviderClient? = null
     private var session: String? = null
     private var server: IBinder? = null
@@ -104,7 +105,7 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
                     width: Int,
                     height: Int,
                 ) {
-                    if (width <= 0 || height <= 0) return
+                    if (!hostVisible || width <= 0 || height <= 0) return
                     if (ready)
                         command(
                             EmbeddedBrowserProtocol.RESIZE,
@@ -156,10 +157,10 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
     @android.annotation.TargetApi(30)
     private fun reconnect() {
         val view = surface ?: return
-        if (!view.isAttachedToWindow) return
+        if (!hostVisible || !view.isAttachedToWindow) return
         view.visibility = VISIBLE
         view.post {
-            if (ready || !view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return@post
+            if (!hostVisible || ready || !view.isAttachedToWindow || view.width <= 0 || view.height <= 0) return@post
             if (view.holder.surface.isValid) connect(view, view.width, view.height)
         }
     }
@@ -203,6 +204,7 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
     @Suppress("DEPRECATION")
     private fun connect(view: SurfaceView, width: Int, height: Int) {
         val token = ++generation
+        android.util.Log.d("InfiniSelect-browser", "connect generation=$token size=$width x $height")
         val requestedOpenVersion = openVersion
         ready = true // coalesce layout callbacks while creation is pending
         val args =
@@ -304,9 +306,7 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
                     IBinder.DeathRecipient {
                         main.post {
                             if (token == generation) {
-                                disconnect()
-                                surface?.visibility = GONE
-                                fallback.visibility = VISIBLE
+                                if (hostVisible) recover("Folder browser disconnected") else disconnect()
                             }
                         }
                     }
@@ -320,6 +320,7 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
                     else {
                         runCatching { view.setChildSurfacePackage(pkg) }
                             .onSuccess {
+                                android.util.Log.d("InfiniSelect-browser", "surface attached generation=$token")
                                 recoveryAttemptVersion = -1
                                 fallback.visibility = GONE
                                 onReady()
@@ -415,7 +416,37 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
         calls.execute { closeRemote() }
     }
 
+    // A stopped host must not retain an embedded accessibility hierarchy. Android can
+    // kill cached clients for binder traffic from that hierarchy even while no UI is visible.
+    private fun updateHostVisibility() {
+        if (surface == null) return
+        val visible = isAttachedToWindow && windowVisibility == VISIBLE && isShown
+        if (visible == hostVisible) return
+        hostVisible = visible
+        android.util.Log.d("InfiniSelect-browser", "host visible=$visible generation=$generation")
+        if (visible) reconnect() else {
+            disconnect()
+            surface?.visibility = GONE
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateHostVisibility()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateHostVisibility()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        updateHostVisibility()
+    }
+
     override fun onDetachedFromWindow() {
+        hostVisible = false
         disconnect()
         super.onDetachedFromWindow()
     }

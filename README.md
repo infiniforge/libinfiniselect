@@ -340,3 +340,16 @@ grant retention/revocation, and rejection of fabricated access flags and read re
 Validation (2026-12-03): all 30 selector JVM tests passed; debug AAR and Android
 instrumentation APK assembled. No device was connected, so grant/export
 instrumentation execution and handset acceptance remain pending.
+
+### Literal companion filenames
+
+Use `InfiniSelect.resolveRelativeFile(context, authoritativeBase, filename)` for
+CUE/playlist companion filenames. Its string form is `resolveRelativeFileText`.
+Literal `%`, `#`, `?`, Unicode and bracket characters are preserved as filename
+characters; existing base escapes and IPv6 authority syntax are retained. Relative
+filenames cannot contain parent traversal, absolute paths or URI schemes. Ordinary
+URL playlist references can continue using `resolveRelativeLocation`.
+
+Validation (2026-12-03): 35 selector JVM tests passed, including literal filenames
+and unchanged URL query semantics. The Android browser visibility/reconnect
+regression test compiled; execution still requires a connected device with Folder.
