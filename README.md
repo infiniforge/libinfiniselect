@@ -354,6 +354,8 @@ Validation (2026-12-03): 35 selector JVM tests passed, including literal filenam
 and unchanged URL query semantics. The Android browser visibility/reconnect
 regression test compiled; execution still requires a connected device with Folder.
 
+Random access is exposed through `StorageAccess.openRandomAccess(context, selectionItem, writable)` (or a granted content URI). The owned `RandomAccessSource` provides `readAt`, full-range `writeAt`, nullable `size`, `sync` and `close`, using cursor-independent Android positional I/O. Seekability is probed without consuming bytes; pipes are rejected and no temporary copy is made. Request `OpenRequest(writable=true)` to obtain editable document grants. Existing read-only Folder relays cannot be upgraded to write access; unsupported/denied writes stay visible. In-place writes are not atomic transactions and may partially complete before an error.
+
 EmbeddedFileBrowser.selectArchivesAsFiles selects complete archive files and archive links; default false. ShortcutCollections.updateExisting refreshes system metadata without recreating deleted links. migrateProfile moves a profile within a collection, preserving conflicts; profile segments permit ASCII letters including `3DO`.
 
 `StorageAccess.openReadWindow(context, uri, offset, length)` returns an owned read-only positional descriptor over the granted source range without copying it. Windows use a library-owned proxy and open backing sources on demand. A shared LRU keeps at most four backing handles active, even for a 99-track disc; closing releases ownership and source handles. ResolvedSource windows refresh expiring grants through the gateway when reopening. Archive decompression/range caching remains the storage owner’s responsibility.
