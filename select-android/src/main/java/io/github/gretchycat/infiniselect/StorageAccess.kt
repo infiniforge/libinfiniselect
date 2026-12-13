@@ -23,6 +23,33 @@ object StorageAccess {
         context.contentResolver.openFileDescriptor(uri, if (writable) "rw" else "r")
             ?: throw FileNotFoundException("Provider returned no descriptor")
 
+    /** Lazy positional byte window. Backing access is library-owned, bounded and released with the descriptor. */
+    @Throws(java.io.IOException::class) @JvmStatic fun openReadWindow(context: Context, uri: Uri, offset: Long, length: Long): ParcelFileDescriptor =
+        ReadWindowDescriptor.open(context,uri.toString(),offset,length) {openRandomAccess(context,uri)}
+
+    @Throws(java.io.IOException::class) @JvmStatic fun openReadWindow(context: Context, source: ResolvedSource, offset: Long, length: Long): ParcelFileDescriptor {
+        require(source.sizeBytes==null || (offset>=0 && length>0 && offset<=source.sizeBytes!!-length)) {"Window exceeds source size"}
+        return ReadWindowDescriptor.open(context,source.authoritativeUri.toString(),offset,length) {
+            val current=InfiniSelect.requireSource(context,source.authoritativeUri.toString())
+            require(source.sizeBytes==null || current.sizeBytes==null || source.sizeBytes==current.sizeBytes) {"Selected source changed size"}
+            openRandomAccess(context,current.contentUri)
+        }
+    }
+
+    /** Opens only the granted selected document; no URI rewriting, download or staging fallback.
+     * For writes, select with OpenRequest(writable=true). Read-only Folder relays stay read-only. */
+    @Throws(java.io.IOException::class) @JvmStatic @JvmOverloads fun openRandomAccess(context: Context, item: SelectionItem, writable: Boolean = false): RandomAccessSource =
+        openRandomAccess(context,item.contentUri,writable)
+
+    @Throws(java.io.IOException::class) @JvmStatic @JvmOverloads fun openRandomAccess(context: Context, uri: Uri, writable: Boolean = false): RandomAccessSource {
+        val descriptor=openDescriptor(context,uri,writable)
+        try {
+            if(seekable(descriptor)!=Support.SUPPORTED)
+                throw java.io.IOException("The selected provider does not support random access")
+            return RandomAccessSource(descriptor,writable)
+        }catch(error:Throwable){descriptor.close();throw error}
+    }
+
     /** A non-destructive seek probe on the descriptor the caller already owns. */
     fun seekable(descriptor: ParcelFileDescriptor): Support = try {
         android.system.Os.lseek(descriptor.fileDescriptor, 0, android.system.OsConstants.SEEK_CUR)
