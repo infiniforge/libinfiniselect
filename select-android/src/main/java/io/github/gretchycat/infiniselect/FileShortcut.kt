@@ -38,6 +38,15 @@ data class FileShortcut(
             }
             .toString(2)
 
+    fun updateExisting(directory: java.io.File) {
+        val exists = directory.listFiles().orEmpty().any { file ->
+            file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) &&
+                file.extension.equals("iflink", true) && file.length() <= MAX_BYTES &&
+                runCatching { decode(file.readText()).targetUri == targetUri }.getOrDefault(false)
+        }
+        if (exists) writeTo(directory)
+    }
+
     /** Create one link per authoritative identity, including links created by InfiniFolder. */
     @androidx.annotation.RequiresApi(26)
     fun writeTo(directory: java.io.File): java.io.File {
@@ -60,8 +69,19 @@ data class FileShortcut(
                         }
                         .getOrDefault(false)
             }
-            ?.let {
-                return it
+            ?.let { existing ->
+                if (system != null) {
+                    val json = JSONObject(existing.readText())
+                    if (json.optString("infiniPlaySystem") != system) {
+                        json.put("infiniPlaySystem", system)
+                        val update = java.io.File.createTempFile(".link-", ".tmp", directory)
+                        try {
+                            update.writeText(json.toString(2))
+                            java.nio.file.Files.move(update.toPath(), existing.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                        } finally { update.delete() }
+                    }
+                }
+                return existing
             }
         val safeStem = displayName
             .replace(Regex("[\\u0000-\\u001F\\u007F/\\\\:*?\"<>|]"), "_")

@@ -126,6 +126,14 @@ class ShortcutCollections(private val context: Context, private val clientId: St
             )
             .apply { check(isDirectory || mkdirs()) { "Cannot create private collection" } }
 
+    fun migrateProfile(kind: String, from: String, to: String) {
+        if (relayed) FolderStorage.call(context, FolderStorage.COLLECTION, Bundle().apply {
+            putString("client", clientId); putString("operation", "migrate")
+            putStringArrayList("segments", arrayListOf(kind,to))
+            putStringArrayList("fromSegments", arrayListOf(kind,from))
+        }) else CollectionScope.migrate(context.filesDir, context.packageName, clientId, listOf(kind,from), listOf(kind,to))
+    }
+
     fun directory(kind: String, system: String? = null): Uri =
         if (relayed)
             Uri.parse(
@@ -146,6 +154,49 @@ class ShortcutCollections(private val context: Context, private val clientId: St
                     if (touch) setLastModified(System.currentTimeMillis())
                 }
             )
+
+    /** Refresh link metadata without recreating a removed favorite. */
+    fun updateExisting(kind: String, system: String, shortcut: FileShortcut) {
+        if (relayed) request("update", kind, system, shortcut)
+        else shortcut.updateExisting(local(kind, system))
+    }
+
+    /** Publish caller-owned prepared media into its collection namespace without storage permissions. */
+    @JvmOverloads fun publishMedia(segments: List<String>, relative: String, file: File, progress:((Long,Long)->Unit)?=null): Uri {
+        require(segments.firstOrNull()=="media")
+        require(file.isFile && file.length() in 1..(4L*1024*1024*1024)) {"Invalid prepared media"}
+        if(!relayed) {
+            val directory=CollectionScope.directory(context.filesDir,context.packageName,clientId,segments)
+            check(directory.isDirectory || directory.mkdirs())
+            return Uri.fromFile(file.inputStream().use {CollectionScope.publishMedia(directory,relative,it,file.length(),progress ?: {_,_->})})
+        }
+        val source=InfiniSelect.createFileDocument(context,file,file.name,"application/octet-stream")
+        val folder=context.packageManager.resolveContentProvider(FileSelectionContract.INFINIFOLDER_SELECTION_AUTHORITY,0)
+            ?: throw IllegalStateException("InfiniFolder is unavailable")
+        context.grantUriPermission(folder.packageName,source,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val receiver=progress?.let {callback -> object:android.os.ResultReceiver(null) {
+            override fun onReceiveResult(code:Int,data:Bundle?) {if(data!=null)callback(data.getLong("bytes"),data.getLong("total"))}
+        }}
+        try {
+            val result=FolderStorage.call(context,FolderStorage.COLLECTION,Bundle().apply {
+                putString("client",clientId);putString("operation","publish-media")
+                putStringArrayList("segments",ArrayList(segments));putString("relative",relative)
+                putString("source",source.toString());putLong("bytes",file.length())
+                receiver?.let {putParcelable("progress",it.forIpc())}
+            })
+            return Uri.parse(requireNotNull(result.getString("uri")))
+        } finally {context.revokeUriPermission(folder.packageName,source,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+    }
+
+    /** Delete this caller's newly allocated UUID media session; never collection links or source media. */
+    fun discardMedia(segments: List<String>) {
+        require(segments.firstOrNull()=="media" && segments.size in 2..4 &&
+            segments.last().matches(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"))) {"Invalid media session"}
+        if(!relayed)CollectionScope.discardMedia(CollectionScope.directory(context.filesDir,context.packageName,clientId,segments))
+        else FolderStorage.call(context,FolderStorage.COLLECTION,Bundle().apply {
+            putString("client",clientId);putString("operation","discard-media");putStringArrayList("segments",ArrayList(segments))
+        })
+    }
 
     fun remove(kind: String, system: String, shortcut: FileShortcut) {
         if (relayed) request("remove", kind, system, shortcut)

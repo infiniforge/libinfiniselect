@@ -73,3 +73,9 @@ consumer can open `fileUri` as a file rather than entering it as a virtual
 directory. Both addresses are opaque and require normal source resolution.
 A real directory has no `fileUri`. Older clients can ignore it; older records
 retain their original behavior.
+
+`ShortcutCollections.publishMedia(segments, relative, preparedFile)` publishes a caller-owned complete file into its namespace under `infini/<client>/media/…`. Folder checks the Android caller, accepts only its InfiniSelect document-provider source URI and never overwrites existing media. The client temporarily grants read access and Folder performs a bounded atomic copy with exact-size checking and confined non-symlink paths. Publication errors remain visible; there is no installed-Folder bypass. Without Folder, the gateway uses its private collection root.
+
+`StorageAccess.openRandomAccess` opens a granted selected document without staging and returns an owned `RandomAccessSource` with positional read/write, size, sync and close. Writable access requires an editable document selected with `OpenRequest(writable=true)`; read-only relays and pipes are not silently upgraded.
+
+`ShortcutCollections.discardMedia(segments)` removes only the verified caller’s UUID-named media session under `media/…/<uuid>`; the relay operation is `discard-media`. It waits for active publication into that session before recursively deleting its outputs and partial files, without following nested symlinks. It never deletes source media, another caller’s namespace, or collection links. Updated Folder is required for relay cleanup; unsupported installed versions fail visibly. Callers retain the session identity until their final metadata commit and invoke cleanup after canceled/failed work.
