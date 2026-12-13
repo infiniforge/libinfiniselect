@@ -417,7 +417,10 @@ object InfiniSelect {
         if (directAndroidContent && hasReadableAccessUri(context, uri)) {
             // A granted SAF URI is usable even when package visibility prevents
             // PackageManager from reporting its provider package.
-            return ResolvedSource(uri, uri, displayName, mimeType, sizeBytes)
+            val metadata = if (displayName == null || sizeBytes == null) queryItem(context, uri) else null
+            return ResolvedSource(uri, uri, displayName ?: metadata?.first,
+                mimeType ?: runCatching { context.contentResolver.getType(uri) }.getOrNull(),
+                sizeBytes ?: metadata?.second)
         }
 
         val extras = Bundle().apply {
@@ -888,7 +891,7 @@ object InfiniSelect {
                     val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
                     (nameIndex.takeIf { it >= 0 }?.let(cursor::getString)) to
-                        (sizeIndex.takeIf { it >= 0 }?.let(cursor::getLong)?.takeIf { it >= 0L })
+                        (sizeIndex.takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)?.takeIf { it >= 0L })
                 }
             } ?: (null to null)
     }.getOrDefault(null to null)

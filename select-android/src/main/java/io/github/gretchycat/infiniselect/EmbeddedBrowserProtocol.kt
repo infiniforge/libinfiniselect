@@ -28,6 +28,7 @@ object EmbeddedBrowserProtocol {
     const val LABEL = "label"
     const val LOCK_ROOT = "lockRoot"
     const val BREADCRUMBS = "breadcrumbs"
+    const val SELECT_ARCHIVES_AS_FILES = "selectArchivesAsFiles"
     const val SELECT_LINK_DOCUMENTS = "selectLinkDocuments"
     const val SORT_MODIFIED = "sortModified"
     const val CAN_GO_BACK = "canGoBack"

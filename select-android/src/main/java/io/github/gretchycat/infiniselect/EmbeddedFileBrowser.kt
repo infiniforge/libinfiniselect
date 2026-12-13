@@ -43,6 +43,8 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
             configure()
         }
 
+    var selectArchivesAsFiles = false
+        set(value) { field = value; configure() }
     var selectLinkDocuments = false
         set(value) {
             field = value
@@ -182,6 +184,7 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
             putBoolean(EmbeddedBrowserProtocol.LOCK_ROOT, lockToDirectory)
             putBoolean(EmbeddedBrowserProtocol.BREADCRUMBS, breadcrumbsEnabled)
             putBoolean(EmbeddedBrowserProtocol.SORT_MODIFIED, sortByModified)
+            putBoolean(EmbeddedBrowserProtocol.SELECT_ARCHIVES_AS_FILES, selectArchivesAsFiles)
             putBoolean(EmbeddedBrowserProtocol.SELECT_LINK_DOCUMENTS, selectLinkDocuments)
             preferredViewMode?.let {
                 putString(FileSelectionContract.EXTRA_PREFERRED_VIEW_MODE, it.name)
