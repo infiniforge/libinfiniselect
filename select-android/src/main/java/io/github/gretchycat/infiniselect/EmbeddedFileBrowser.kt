@@ -25,6 +25,12 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
     var onFileAction: (String, SelectionItem) -> Unit = { _, _ -> }
     var onRequestOpen: () -> Unit = {}
     var onError: (String) -> Unit = {}
+    var mediaQueueEnabled: Boolean = true
+        set(value) {
+            field = value
+            configure()
+        }
+
     var fileActions: List<SelectionAction> = emptyList()
         set(value) {
             field = SelectionAction.validate(value)
@@ -185,6 +191,7 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
             putBoolean(EmbeddedBrowserProtocol.BREADCRUMBS, breadcrumbsEnabled)
             putBoolean(EmbeddedBrowserProtocol.SORT_MODIFIED, sortByModified)
             putBoolean(EmbeddedBrowserProtocol.SELECT_ARCHIVES_AS_FILES, selectArchivesAsFiles)
+            putBoolean(EmbeddedBrowserProtocol.MEDIA_QUEUE_ENABLED, mediaQueueEnabled)
             putBoolean(EmbeddedBrowserProtocol.SELECT_LINK_DOCUMENTS, selectLinkDocuments)
             preferredViewMode?.let {
                 putString(FileSelectionContract.EXTRA_PREFERRED_VIEW_MODE, it.name)
