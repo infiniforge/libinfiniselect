@@ -3,6 +3,7 @@ package io.github.gretchycat.infiniselect
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import java.io.Closeable
 import java.io.File
 
 /** Public relay client. Call on a worker; storage privileges remain with InfiniFolder. */
@@ -41,6 +42,47 @@ object FolderStorage {
     )
 
     data class Listing(val entries: List<Entry>, val loading: Boolean, val notice: String?)
+
+    /**
+     * Keeps completed directory listings in memory for one item load. Reuse this instance
+     * across detection and import, then close it. A listing does not grant access to any entry.
+     */
+    class ListingCache(private val context: Context) : Closeable {
+        private val listings = LinkedHashMap<String?, Listing>(16, 0.75f, true)
+        private var entryCount = 0
+        private var closed = false
+
+        fun list(directory: Uri?): Listing {
+            val key = directory?.toString()
+            synchronized(this) {
+                check(!closed) { "Directory listing cache is closed" }
+                listings[key]?.let { return it }
+            }
+
+            val listing = FolderStorage.list(context, directory)
+            if (listing.loading || listing.notice != null) return listing
+            synchronized(this) {
+                if (closed) return listing
+                listings[key]?.let { return it }
+                val snapshot = listing.copy(entries = java.util.Collections.unmodifiableList(listing.entries))
+                listings[key] = snapshot
+                entryCount += snapshot.entries.size
+                while (listings.size > 4096 || entryCount > 200_000) {
+                    val oldest = listings.entries.iterator()
+                    entryCount -= oldest.next().value.entries.size
+                    oldest.remove()
+                }
+                return snapshot
+            }
+        }
+
+        @Synchronized
+        override fun close() {
+            closed = true
+            listings.clear()
+            entryCount = 0
+        }
+    }
 
     fun list(context: Context, directory: Uri?): Listing {
         val entries = linkedMapOf<String, Entry>()

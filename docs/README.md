@@ -16,7 +16,7 @@ Reusable Android file open/save selection and resource-resolution client APIs.
 
 - [Planned playlist ownership migration](TODO.md).
 
-- [Relayed JSON directory listings and shortcut collections](relay-storage.md).
+- [Relayed directory listings, per-load caching and shortcut collections](relay-storage.md).
 
 ## Storage ownership and build enforcement
 

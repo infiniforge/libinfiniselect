@@ -14,6 +14,16 @@ collections.put("recents", "nes", FileShortcut(sourceIdentity, "game.nes", syste
 
 `FolderStorage.list` combines paged JSON responses into typed entries. The View refreshes loading directories; callers of the lower-level API can use `loading` and `notice`. At most 20,000 unique entries are accepted by this initial client. Existing local/remote/archive backends remain Folder-owned; no credentials or native backend classes enter the client.
 
+## Reusing listings during one load
+
+Create a `FolderStorage.ListingCache` for a single selected item. Share it between
+the worker steps that inspect, traverse and prepare the item, then close it
+after completion or cancellation. It holds completed pages as a single listing
+per directory and keeps up to 4,096 directories and 200,000 entries in memory.
+Partial listings, notices and failed requests can be retried immediately.
+Each new load sees fresh listings. Entry URIs still require normal source
+resolution and read grants.
+
 ## Listing request
 
 `ContentResolver.call` method `io.github.gretchycat.infiniselect.LIST_DIRECTORY` accepts `directory` (authoritative URI string, absent for Virtual root) and `offset` (nonnegative integer). Response Bundle fields are `version=1`, `entries` (JSON array), `next` (next offset, or -1), `loading` and optional `notice`. Each record has:
