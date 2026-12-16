@@ -138,12 +138,23 @@ data class FileShortcut(
             )
         }
 
-        fun read(context: Context, uri: Uri): FileShortcut =
-            StorageAccess.openRead(context, uri).use {
-                val bytes = it.readShortcutBytes()
-                require(bytes.size <= MAX_BYTES) { "Link is too large" }
-                decode(String(bytes, Charsets.UTF_8))
-            }
+        fun read(context: Context, uri: Uri): FileShortcut {
+            val bytes = StorageAccess.openRandomAccessOrNull(context, uri)?.use { source ->
+                require((source.size ?: 0) <= MAX_BYTES) { "Link is too large" }
+                val stream = object : java.io.InputStream() {
+                    private var position = 0L
+                    override fun read(): Int {
+                        val byte = ByteArray(1)
+                        return if (read(byte) < 0) -1 else byte[0].toInt() and 255
+                    }
+                    override fun read(bytes: ByteArray, offset: Int, size: Int): Int =
+                        source.readAt(position, bytes, offset, size).also { if (it > 0) position += it }
+                }
+                stream.readShortcutBytes()
+            } ?: StorageAccess.openRead(context, uri).use { it.readShortcutBytes() }
+            require(bytes.size <= MAX_BYTES) { "Link is too large" }
+            return decode(String(bytes, Charsets.UTF_8))
+        }
     }
 }
 
@@ -153,6 +164,7 @@ internal fun java.io.InputStream.readShortcutBytes(): ByteArray {
     while (out.size() <= FileShortcut.MAX_BYTES) {
         val n = read(buffer, 0, minOf(buffer.size, FileShortcut.MAX_BYTES + 1 - out.size()))
         if (n < 0) break
+        check(n > 0) { "Shortcut read made no progress" }
         out.write(buffer, 0, n)
     }
     return out.toByteArray()

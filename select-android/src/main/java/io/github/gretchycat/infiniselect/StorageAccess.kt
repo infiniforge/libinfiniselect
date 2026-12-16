@@ -41,13 +41,22 @@ object StorageAccess {
     @Throws(java.io.IOException::class) @JvmStatic @JvmOverloads fun openRandomAccess(context: Context, item: SelectionItem, writable: Boolean = false): RandomAccessSource =
         openRandomAccess(context,item.contentUri,writable)
 
-    @Throws(java.io.IOException::class) @JvmStatic @JvmOverloads fun openRandomAccess(context: Context, uri: Uri, writable: Boolean = false): RandomAccessSource {
-        val descriptor=openDescriptor(context,uri,writable)
+    @Throws(java.io.IOException::class) @JvmStatic @JvmOverloads fun openRandomAccess(context: Context, uri: Uri, writable: Boolean = false): RandomAccessSource =
+        openRandomAccessOrNull(context, uri, writable)
+            ?: throw java.io.IOException("The selected provider does not support random access")
+
+    /** Returns null for a nonseekable descriptor. Permission, open and other I/O errors propagate. */
+    @Throws(java.io.IOException::class) @JvmStatic @JvmOverloads
+    fun openRandomAccessOrNull(context: Context, uri: Uri, writable: Boolean = false): RandomAccessSource? {
+        val descriptor = openDescriptor(context, uri, writable)
         try {
-            if(seekable(descriptor)!=Support.SUPPORTED)
-                throw java.io.IOException("The selected provider does not support random access")
-            return RandomAccessSource(descriptor,writable)
-        }catch(error:Throwable){descriptor.close();throw error}
+            if (seekable(descriptor) == Support.SUPPORTED) return RandomAccessSource(descriptor, writable)
+        } catch (error: Throwable) {
+            runCatching { descriptor.close() }.onFailure(error::addSuppressed)
+            throw error
+        }
+        descriptor.close()
+        return null
     }
 
     /** A non-destructive seek probe on the descriptor the caller already owns. */
