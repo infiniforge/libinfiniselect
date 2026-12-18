@@ -127,7 +127,23 @@ class EmbeddedBrowserDeviceTest {
                 shortcut.targetUri,
                 FileShortcut.read(context, selected.contentUri).targetUri,
             )
-            // The same browser session remains usable after a file selection.
+            // A named location must retain the complete trail, not promote the leaf to a root.
+            val saved = java.util.concurrent.atomic.AtomicReference<Boolean>()
+            instrumentation.runOnMainSync {
+                host.browser.rememberLocation("device.complete-trail") { saved.set(it) }
+            }
+            await("Named browser location did not save/reconnect") {
+                saved.get() == true && node("Embedded source.gb") != null
+            }
+            click("Virtual root")
+            await("Could not leave the saved location") { host.browser.location() != directory }
+            val rememberedReady = host.readyCount
+            instrumentation.runOnMainSync { assertTrue(host.browser.openRememberedLocation("device.complete-trail")) }
+            await("Named location lost its leaf or ancestor breadcrumbs") {
+                host.readyCount > rememberedReady && host.browser.location() == directory &&
+                    node("Embedded source.gb") != null && node("Virtual root") != null
+            }
+            // The restored ancestor must remain clickable.
             click("Virtual root")
             await("Folder breadcrumb navigation did not change the location") {
                 host.browser.location() != directory
@@ -156,6 +172,7 @@ class EmbeddedBrowserDeviceTest {
         } finally {
             activity?.let { host -> instrumentation.runOnMainSync { host.finish() } }
             collections.remove("recents", "test", shortcut)
+            context.getSharedPreferences("infiniselect.locations", 0).edit().remove("device.complete-trail").commit()
             context.revokeUriPermission(sourceUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             source.delete()
         }

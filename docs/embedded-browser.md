@@ -119,3 +119,9 @@ rotation/resizing, detach/recreate, provider/host process death and pre-11/absen
 Folder fallback on hardware.
 
 Android API reference: [SurfaceControlViewHost](https://developer.android.com/reference/android/view/SurfaceControlViewHost).
+
+## Remembering complete locations
+
+`rememberLocation(name) { saved -> ... }` saves the active Folder navigation snapshot, including its complete breadcrumb/scroll state, under a caller-private name. Capturing uses the existing close/reconnect contract, so the hosted surface briefly reconnects at the same location. The callback runs on the main thread. A failed capture leaves the previous saved location intact. Call it after the browser is attached; it returns `false` through the callback while disconnected or on the non-embedded fallback.
+
+`openRememberedLocation(name)` restores that snapshot and returns `true` when a stored location can be decoded. Otherwise it returns `false` so the caller can choose its normal initial location. Current UI policies (file actions, archive selection and sorting) remain caller-controlled. The original starting directory and root lock accompany the opaque Folder state; neither the library nor the client reconstructs a breadcrumb trail from the final URI. Bookmarks persist in the consuming app's private settings and contain no file payload. Android parcel-version changes or storage authorization changes can invalidate a bookmark; Folder remains responsible for validating paths and grants on restoration.

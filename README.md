@@ -5,7 +5,7 @@ flow without depending on InfiniFolder's UI or storage implementation.
 
 ## Embedded browser
 
-Version 0.2.5 embeds the complete existing InfiniFolder browser through an Android surface and restores the hosted session when a foreground refresh finds it disconnected. Folder owns all file views, breadcrumbs, directory navigation, menus, gestures and artwork; InfiniSelect only hosts the surface and forwards commands/results. In-app embedding requires Android 11+ and updated Folder. Other configurations use ordinary file selection, with no second browser implementation. The JSON directory/collection APIs remain available independently. Clients can reuse completed directory listings during a single item load. See [the browser gateway](docs/embedded-browser.md) and [relay API](docs/relay-storage.md).
+Version 0.2.5 embeds the complete existing InfiniFolder browser through an Android surface and restores the hosted session when a foreground refresh finds it disconnected. Folder owns all file views, breadcrumbs, directory navigation, menus, gestures and artwork; InfiniSelect only hosts the surface and forwards commands/results. In-app embedding requires Android 11+ and updated Folder. Other configurations use ordinary file selection, with no second browser implementation. Named complete browser locations can be saved/restored through `rememberLocation` and `openRememberedLocation`, retaining Folder’s opaque breadcrumb state. The JSON directory/collection APIs remain available independently. Clients can reuse completed directory listings during a single item load. See [the browser gateway](docs/embedded-browser.md) and [relay API](docs/relay-storage.md).
 
 ## Use
 

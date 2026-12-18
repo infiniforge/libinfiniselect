@@ -150,6 +150,72 @@ constructor(context: Context, private val preferredViewMode: FileViewMode? = nul
         if (ready) command(EmbeddedBrowserProtocol.OPEN, request()) else reconnect()
     }
 
+    /** Save Folder's complete current navigation snapshot in this caller app's private settings.
+     * The existing close/reconnect contract captures the live trail without reconstructing URIs.
+     * Completion runs on the main thread; a failed capture preserves the previous bookmark.
+     */
+    fun rememberLocation(name: String, completed: (Boolean) -> Unit) {
+        require(name.isNotBlank() && name.length <= 128)
+        if (!ready || !hostVisible) { completed(false); return }
+        val version = openVersion
+        val location = Bundle().apply {
+            putInt("locationVersion", 1)
+            putString(EmbeddedBrowserProtocol.DIRECTORY, initialDirectory?.toString())
+            putString(EmbeddedBrowserProtocol.LABEL, initialLabel)
+            putBoolean(EmbeddedBrowserProtocol.LOCK_ROOT, lockToDirectory)
+            putString("currentDirectory", current?.toString())
+        }
+        ++generation
+        ready = false
+        canGoBack = false
+        calls.execute {
+            val cachedState = savedState
+            val cachedVersion = savedVersion
+            savedState = null
+            savedVersion = -1
+            closeRemote()
+            val state = savedState?.takeIf { savedVersion == version }
+            if (state == null) {
+                savedState = cachedState
+                savedVersion = cachedVersion
+            }
+            val saved = if (state == null) false else runCatching {
+                location.putBundle(EmbeddedBrowserProtocol.STATE, state)
+                context.getSharedPreferences("infiniselect.locations", 0).edit()
+                    .putString(name, EmbeddedLocationCodec.encode(location)).commit()
+            }.getOrDefault(false)
+            main.post {
+                if (version == openVersion) reconnect()
+                completed(saved)
+            }
+        }
+    }
+
+    /** Restore a remembered complete trail. Returns false if none exists or its encoding expired. */
+    fun openRememberedLocation(name: String): Boolean {
+        require(name.isNotBlank() && name.length <= 128)
+        val encoded = context.getSharedPreferences("infiniselect.locations", 0).getString(name, null)
+            ?: return false
+        val location = runCatching { EmbeddedLocationCodec.decode(encoded) }.getOrNull() ?: return false
+        val version = ++openVersion
+        initialDirectory = location.getString(EmbeddedBrowserProtocol.DIRECTORY)?.let(Uri::parse)
+        initialLabel = location.getString(EmbeddedBrowserProtocol.LABEL) ?: "Virtual root"
+        lockToDirectory = location.getBoolean(EmbeddedBrowserProtocol.LOCK_ROOT)
+        current = location.getString("currentDirectory")?.let(Uri::parse)
+        ++generation
+        ready = false
+        canGoBack = false
+        calls.execute {
+            closeRemote()
+            if (version == openVersion) {
+                savedState = location.getBundle(EmbeddedBrowserProtocol.STATE)
+                savedVersion = version
+                main.post { if (version == openVersion) reconnect() }
+            }
+        }
+        return true
+    }
+
     fun location(): Uri? = current
 
     fun goBack(): Boolean {
